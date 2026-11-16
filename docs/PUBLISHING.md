@@ -8,7 +8,7 @@
 
 1. **版本线一致**：[package.json](../package.json) 的 `version`、构建注入的 `__DSH_WORKBUDDY_VERSION__`（由 `src/version.ts` 导出为 `WORKBUDDY_BRIDGE_VERSION`）、`lib/` 产物的内置版本三者必须一致。
    - 三者由 `tests/version.spec.ts` 兜底；产物那一条要求**先 `build` 再 `test`**（顺序反了会红，这是刻意的）。
-2. **全量检查**：`pnpm check`（= `typecheck` + `vitest run` + `build`，命令原文见 [package.json](../package.json) 的 `scripts`）。
+2. **全量检查**：`pnpm check`（= `typecheck` + `build` + `test`，命令原文见 [package.json](../package.json) 的 `scripts`）。
 3. **文档同步**：改了对外可见行为（配置项、工具/模型面、安装命令、版本对应表）→ 同一次改动内同步 [README.md](../README.md) 与 [README_en.md](../README_en.md)（**两份必同改**）。
 4. **链接与格式**：跑一次链接校验（见 [AGENTS.md](../AGENTS.md) 的常用命令），确保 `docs/` 与子树双件没有断链。
 5. **真机验证（CI 覆盖不到的那一段）**：托管 runner 上没有 WorkBuddy 桌面 App、也没有真实登录凭据，所以下面三条只能在本机跑。
@@ -17,7 +17,7 @@
    - `node scripts/live-e2e.mjs` —— 适配器 → pi-ai → shim → 真实上游的端到端，用本机登录态。依赖 `lib/` 产物，**先 build**。
    - `node scripts/client-identity-live-matrix.mjs` —— 客户端身份真实矩阵，各 case 各打各的判定。同样依赖 `lib/`，先 build。
    - `node scripts/issue-48-forced-fallback-e2e.mjs` —— macOS 强制 fallback 真链（真 `mdfind` / `plutil` / helper spawn）。
-     **未跑之前，Release notes 不得声称 macOS 自动发现"已验证"**（判据：[archive/issue-48-electron-path-plan.md](archive/issue-48-electron-path-plan.md) §9.2-A）。
+     **未跑之前，对外一律不得声称 macOS 自动发现"已验证"**（Release notes 与 issue / PR 评论同受此限；判据：[archive/issue-48-electron-path-plan.md](archive/issue-48-electron-path-plan.md) §9.2-A）。
 
    这三条进不了 CI 是平台事实（见 [ci.yml](../.github/workflows/ci.yml) 的矩阵注释），所以它们只有在**这份清单里**才算数。
 
@@ -35,14 +35,29 @@
 
 - **推 tag**：`git push origin v<版本>` —— 打 tag 就走。带一道自己的闸：**tag 名必须等于 `v` + `package.json` 里的版本号**，不一致直接红（否则会出现「tag 是 v0.3.0、发出去的是 0.2.0」，而 npm 的版本号不可覆盖）。
 - **手动触发**：Actions → Release → Run workflow（或 `gh workflow run release.yml`）。只接受从 main 触发；tag 由流程补建。
+  - 那道「只接受 main」的判定**必须带 `github.event_name` 守卫**：不带的话 tag 触发时
+    `github.ref` 是 `refs/tags/...`，每一次 tag 发布都红。
 
 - **版本驱动**：workflow 只发 `package.json` 里那个号，**它不 bump**。bump 是发布前的本地一步：
   `pnpm version <patch|minor|major> --no-git-tag-version` → 重建 `lib/` → 提交（**只提交源码与 `package.json`，
   `lib/` 不入库**）→ （渲染面改动先重截图）→ 推 main → 打 tag。
 - **dist-tag 由版本自己推**：带预发布段（如 `0.3.0-alpha.1`）发到同名 dist-tag（`alpha`），`latest` 不动；稳定版发 `latest`。
+- **发版说明读 Release Drafter 草稿**（tag `next`，配置在组织仓，本仓不自带）：
+  - 草稿里有条目 → 正文用它（`--notes-file`）；删掉草稿末尾那句「未发布」标记 —— 它在正式 Release 里是错的。
+  - 草稿读到了但没有条目（本轮没有带标签的 PR）→ 回落 `--generate-notes`，发 `notice`。
+  - **草稿读不到** → 回落 `--generate-notes`，发 **`warning`**。这一档与上一档不是一回事：
+    上一档是正常情况，这一档是**配置坏了**（tag 改名、action 没跑、权限不足）。不分开的话，
+    「发版成功但正文其实走了回落」与「一切正常」长得一模一样。
+  - 正文取走之后**删掉草稿**（只删 tag 不以 `v` 开头的那一个，`--cleanup-tag=false` 免得连带删掉 tag）。
+    不删的后果不是「草稿空白」而是**草稿停在旧分界**：下一版读到的是上一批的正文，
+    而草稿看上去「有内容」。
+  - 形状由 [tests/redlines.spec.ts](../tests/redlines.spec.ts) 钉住（含反向控制）。
 - **守卫**：上个 tag 以来只有文档 / 测试 / CI / 工具脚本改动时红（[scripts/release-guard.mjs](../scripts/release-guard.mjs)）；
   首次发布没有历史 tag，守卫自动跳过。确需越过用 force 输入（手动触发才有）。
+  - **tag 触发时基线要排除正在发的那个 tag**：此时 HEAD 就是被 tag 的提交，不排除的话
+    `<tag>..HEAD` 恒空，一次完全正常的发布会被判成「没有可发布的内容」（2026-09-26 实踩）。
 - **幂等**：版本已在 npm 上时跳过 publish、只补齐 git 侧 —— 「忘了 bump」的症状就是它报已存在。
+  建 Release 之前先判存在，否则重跑撞 tag 已存在而红。
 - **前置（一次性，人工配置）**：npmjs.com 上为本包配 **Trusted Publisher**——
   registry 指向 `registry.npmjs.org`，GitHub 仓库名 / workflow 文件名（`release.yml`）/ environment 名（`release`）三处一致。
 - **改了 release.yml 必须实跑一次**：PR 上的 CI 只跑 ci.yml，绿勾不代表发布链路验过。
@@ -61,9 +76,9 @@
 
 **每个插件版本只支持一段 DSH 核心**，不匹配的组合会让 DSH 启动失败。
 
-- **下限的唯一真源是 [package.json](../package.json)**：`engines.dsh` 与全部 `@deepseek-ai/dsh-*` 声明写同一个下限（本仓统一 `>=<下限>`，不设上限）。本文与门面都不重抄那个号。
-- **本仓只支持一条线**，不提供跨代兼容层：宿主换线时，同一次改动内抬 `engines.dsh` 与全部 `@deepseek-ai/dsh-*` 的下限，并同步 [README.md](../README.md) 的「兼容与已知限制」一节（中英两份）。
-- 判断「声明还罩不罩得住被跟的那条线」用 `pnpm run check:release`（它比 peer 与 `engines.dsh` 的下限）。
+- **声明面的唯一真源是 [package.json](../package.json)**：`engines.dsh` 与全部 `@deepseek-ai/dsh-*` 声明**逐字相同**（同一个区间串，含运算符与上限）。本文与门面都不重抄那个值。
+- **声明面按族（`||`）枚举**，覆盖哪些族以 [package.json](../package.json) 为准；宿主换线时，同一次改动内改写 `engines.dsh` 与全部 `@deepseek-ai/dsh-*`，并同步 [README.md](../README.md) 的「兼容与已知限制」一节（中英两份）。**本仓不提供跨代兼容层**。
+- 判断「声明还罩不罩得住被跟的那条线」用 `node scripts/check-declaration.mjs`（问 npm：声明的区间匹配到哪些版本，被跟的那条线在不在里面）。`pnpm run check:release` 不回答这个 —— 它只比对 peer 与 `engines.dsh` 的**下限自洽**（同一件事别写两个值），不判覆盖。
 
 ## 本地开发装法（link:）
 
@@ -114,5 +129,6 @@
 
 ## 出事之后
 
-- **发布后才发现缺陷**：不删版本、不重发同号（npm 版本号不可覆盖）。修好 → 按上面流程发下一个 patch，并在 Release notes 里写明影响面。
+- **发布后才发现缺陷**：不删版本、不重发同号（npm 版本号不可覆盖）。修好 → 按上面流程发下一个 patch，影响面写在**对应的 issue / PR 评论**里（Release notes 保持 drafter 原文，见下条）。
+- **Release notes 就是 drafter 原文，不改写**：草稿只机械罗列 PR 标题，那就是发版说明该有的样子。正文装不下的东西——真机跑过哪些 case、用户可感知的语义变化、需要受影响用户回验——写在 **issue / PR 评论**里，一条一主题。常设规则与理由见根 [AGENTS.md](../AGENTS.md) 的「待办」。
 - **发布流程本身出问题**（bump 漏改三处之一、产物没重建）：先 `pnpm check` 复现，再按 [docs/archive/](archive/) 里同类记录的方式补一条决策记录。

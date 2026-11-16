@@ -30,6 +30,7 @@ import {
 import { workbuddyCatalogPath, WorkBuddyCatalogStore } from './catalog/store.ts'
 import { WorkBuddyVisibilityStore, workbuddyVisibilityPath } from './catalog/visibility.ts'
 import { createWorkBuddyAdapter } from './llm/adapter.ts'
+import { lastCapturedRequest, recordChatOutcome, rememberChatRequest } from './llm/capture.ts'
 import { createWorkBuddyShim } from './llm/shim.ts'
 import {
   attributeCredit,
@@ -217,6 +218,24 @@ function credentialPollMs(): number {
  * stay in proportion under the `DSH_WORKBUDDY_POLL_MS` override.
  */
 const CATALOG_RETRY_SWEEPS = 10
+
+/**
+ * Maximum age of a live catalog before it is fetched again.
+ *
+ * A live catalog used to be terminal: "same account, already showing something"
+ * meant "done", so the model roster, credit multipliers, and promotion badges
+ * were frozen at whatever the first fetch of the session returned. The upstream
+ * changes all three without notice — a model flips `Free now` to a multiplier,
+ * a roster entry is added or removed — and a session that runs for days then
+ * prices and lists models that no longer exist. One fetch per catalog-ttl keeps
+ * that drift bounded (30 min at the default sweep) without turning the sweep
+ * into a polling loop: the interval is deliberately orders of magnitude above
+ * the retry backoff, because this is freshness maintenance, not outage recovery.
+ *
+ * Expressed as a multiple of the sweep so `DSH_WORKBUDDY_POLL_MS` scales both.
+ */
+const CATALOG_TTL_SWEEPS = 180
+const catalogTtlMs = (): number => credentialPollMs() * CATALOG_TTL_SWEEPS
 
 /**
  * Plugin configuration.
@@ -486,7 +505,18 @@ function createVariantRuntime(
   accountOf: (variantId: string) => string | undefined,
   creditIndex: WorkBuddySessionCreditIndex,
 ): VariantRuntime {
-  const client = new WorkBuddyUpstreamClient()
+  const client = new WorkBuddyUpstreamClient({
+    // Diagnostic only, and cheap when disarmed (`rememberChatRequest` returns
+    // immediately). Wired here because the client is one per variant and the
+    // hook sees the final headers — the half a refused request can differ in
+    // even when its body replays cleanly.
+    onChatRequest: ({ url, headers, body }) => {
+      rememberChatRequest(url, headers, body)
+    },
+    onChatOutcome: (outcome) => {
+      recordChatOutcome(outcome.status, outcome.message)
+    },
+  })
   const configured = configuredAuthFile(config, variant)
   const store = new WorkBuddyCredentialStore({
     variant,
@@ -870,6 +900,21 @@ export function apply(ctx: Context, refs: ConfigRefs): void {
         catalog: () => catalogSection(runtime),
         probe: () => probeSection(runtime, config().probeConsent),
         probeKey,
+        // Diagnostic: re-send the last captured request from inside this process.
+        // See `web/status.ts` for the experiment it answers.
+        replayCaptured: async () => {
+          const captured = lastCapturedRequest()
+          if (captured === undefined) return { error: 'nothing captured' }
+          const credential = await runtime.store.resolve()
+          const result = await runtime.client.chatStream(credential, captured.body)
+          return {
+            ok: result.ok,
+            replayedStatus: result.ok ? result.response.status : result.status,
+            capturedAt: captured.at,
+            capturedStatus: captured.status,
+            bodyLength: captured.body.length,
+          }
+        },
         // The full per-account hidden list — stale ids included — so the card's
         // checkboxes answer exactly what the picker filter reads. Absent (and
         // the card renders no controls) when no uid-keyed account is in effect.
@@ -1146,15 +1191,23 @@ export function apply(ctx: Context, refs: ConfigRefs): void {
     const identity = credentialIdentity(credential)
     const known = lastIdentities.get(runtime.variant.id)
     if (known === identity && runtime.catalog.isVisible()) {
-      // Same account, already showing something. One case still needs a fetch:
-      // an earlier attempt failed, so the group is on the fallback roster and
-      // nothing else will ever replace it. Retry on a slow backoff rather than
-      // every sweep, so a persistent outage does not become a request loop.
-      // Any non-live source is stale: both the saved catalog and the built-in
-      // roster are worth replacing with a fresh fetch on the same backoff.
+      // Same account, already showing something. Two cases still need a fetch:
+      // an earlier attempt failed (the group is on the fallback roster and
+      // nothing else will ever replace it — retry on a slow backoff), and a
+      // live catalog that has aged past the TTL (the upstream changes rosters,
+      // credit multipliers, and promotion badges without notice, so a long-
+      // running session must re-fetch or it prices models that no longer
+      // exist). Any non-live source is stale: both the saved catalog and the
+      // built-in roster are worth replacing with a fresh fetch on the same
+      // backoff.
       const stale = runtime.catalogSource !== 'live'
-      const due = Date.now() - runtime.lastFetchAtMs >= credentialPollMs() * CATALOG_RETRY_SWEEPS
-      if (stale && due) await fetchCatalog(runtime, identity)
+      const retryDue = Date.now() - runtime.lastFetchAtMs >= credentialPollMs() * CATALOG_RETRY_SWEEPS
+      if (stale && retryDue) {
+        await fetchCatalog(runtime, identity)
+        return
+      }
+      const liveAged = Date.now() - runtime.lastFetchAtMs >= catalogTtlMs()
+      if (!stale && liveAged) await fetchCatalog(runtime, identity)
       return
     }
 

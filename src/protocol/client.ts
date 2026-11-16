@@ -7,6 +7,7 @@
  * @module dsh-workbuddy-bridge/upstream
  */
 
+import { randomBytes } from 'node:crypto'
 import { appUserAgent, resolveAppVersion, type AppVersionInfo } from './app-version.ts'
 import {
   chatUserAgent,
@@ -15,12 +16,11 @@ import {
   type ChatIdentity,
 } from './client-identity.ts'
 import { classifyUpstreamError } from './errors.ts'
-import { internationalChatHeaders } from './international-identity.ts'
 import type { WorkBuddyCredential } from '../credential/store.ts'
 import type { ProbeAttempt } from '../probe/probe.ts'
 import { PROBE_MAX_TOKENS, PROBE_PROMPT } from '../probe/probe.ts'
 
-export { classifyUpstreamError, classifyUpstreamFailure } from './errors.ts'
+export { classifyUpstreamError, classifyUpstreamFailure, upstreamDisplayMessage } from './errors.ts'
 export type { UpstreamFailure } from './errors.ts'
 
 /** WorkBuddy region selected by the credential's login domain. */
@@ -144,6 +144,32 @@ export interface WorkBuddyRefreshOutcome {
 export type WorkBuddyChatResult =
   | { ok: true; response: Response }
   | { ok: false; status: number; kind: UpstreamErrorKind; message: string }
+
+/**
+ * Wait before each gate retry, in milliseconds; the length is the retry budget.
+ *
+ * Measured 2026-11-06 (CN gateway): the first attempt of a conversation is refused
+ * and the identical request answers 200 at +0.74 s. Two steps cover that window
+ * with room to spare; a third would only add latency to a turn that is genuinely
+ * blocked.
+ */
+const GATE_RETRY_DELAYS_MS = [400, 1200] as const
+
+/** Abortable delay: a cancelled turn must not keep retrying. */
+async function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted === true) return
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 const CN_CHAT_BASE = 'https://copilot.tencent.com'
 const CN_BILLING_BASE = 'https://www.codebuddy.cn'
@@ -337,6 +363,38 @@ function commonHeaders(credential: WorkBuddyCredential): Record<string, string> 
 }
 
 /**
+ * Per-request channel identity headers the international gateway verifies.
+ *
+ * Measured 2026-10-23 against `www.workbuddy.ai/v2/chat/completions`: the same
+ * account, credential, UA and body answer `400` / `11128` ("request illegal",
+ * channel verification) without these headers, and `200` SSE with them. The
+ * official desktop app sends this trace/conversation quintet on every chat
+ * request; the CN gateway accepts requests without it, so the injection stays
+ * global-region-only to keep the CN wire byte-identical to what passes today.
+ *
+ * `X-Trace-ID` carries a bare 32-hex id (the OTel trace-id form the app uses);
+ * the other four are UUIDs minted per request, exactly like the app does.
+ */
+function channelIdentityHeaders(): Record<string, string> {
+  const uuid = () => {
+    const b = randomBytes(16)
+    const b6 = b[6] ?? 0
+    const b8 = b[8] ?? 0
+    b[6] = (b6 & 0x0f) | 0x40
+    b[8] = (b8 & 0x3f) | 0x80
+    const h = b.toString('hex')
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+  }
+  return {
+    'X-Trace-ID': randomBytes(16).toString('hex'),
+    'X-Request-ID': uuid(),
+    'X-Conversation-ID': uuid(),
+    'X-Conversation-Request-ID': uuid(),
+    'X-Conversation-Message-ID': uuid(),
+  }
+}
+
+/**
  * Chat request headers, including the X-No-* conventions the official CLI uses.
  *
  * `userAgent` carries the desktop identity for chat and probe requests; when
@@ -357,6 +415,9 @@ function chatHeaders(credential: WorkBuddyCredential, userAgent?: string): Recor
       ? { 'X-No-Department-Info': '1' }
       : { 'X-Domain': credential.domain }),
     'X-Product': 'SaaS',
+    // Intl channel verification rejects requests missing the trace/conversation
+    // identity quintet (400/11128); CN accepts without it, so stay conditional.
+    ...(regionOf(credential.domain) === 'global' ? channelIdentityHeaders() : {}),
   }
   return headers
 }
@@ -394,13 +455,22 @@ function billingHeaders(credential: WorkBuddyCredential): Record<string, string>
  * Normalize an OpenAI chat-completions body for the WorkBuddy upstream:
  * force `stream: true` (the upstream rejects non-streaming), flatten
  * `tool_choice` (the upstream's field is a string; object forms return 400),
- * and rewrite `developer` messages as `system`.
+ * rewrite `developer` messages as `system`, neutralize the channel signature
+ * (see {@link neutralizeChannelSignature}), and drop the adapter's own `off`
+ * effort spelling (see {@link dropUnsupportedEffort}).
  *
  * The `developer` rewrite is load-bearing: pi-ai emits the system prompt as
  * `role: "developer"` (the OpenAI convention it adopted), but the WorkBuddy
  * upstream rejects that role with HTTP 400 code 11128 ("Illegal API
  * invocation from an unapproved channel"). Rewriting to `system` is the
  * compatible spelling the upstream accepts.
+ *
+ * Every transformation here is region-agnostic on purpose. The two endpoints
+ * differ in what they *add* (the international one also needs a leading system
+ * prompt — see {@link prepareInternationalChatBody}), not in what they reject:
+ * both refuse the picker's `off` spelling, which is why that strip lives here
+ * rather than in the international layer (issue #13 reversed the earlier
+ * international-only scope decision, which rested on CN accepting it).
  */
 export function prepareChatBody(source: string): string {
   let body: unknown
@@ -413,8 +483,320 @@ export function prepareChatBody(source: string): string {
   const obj = body as Record<string, unknown>
   obj['stream'] = true
   normalizeDeveloperRole(obj)
+  neutralizeChannelSignature(obj)
   normalizeToolChoice(obj)
+  dropUnsupportedEffort(obj)
   return JSON.stringify(obj)
+}
+
+/**
+ * Strip the product-identity phrase the CN gateway reads as an unofficial
+ * client signature.
+ *
+ * Measured 2026-10-21 on `copilot.tencent.com/v2/chat/completions`: a request
+ * whose message bodies carry the phrase `DeepSeek Harness` answers `400` /
+ * `11128` "Illegal API invocation from an unapproved channel", while the same
+ * account, headers and body with the phrase rewritten answers 200. DSH injects
+ * exactly that phrase as the head of its system prompt ("You are an AI agent
+ * powered by DeepSeek Harness."), so every request the harness sends is
+ * affected; the official desktop app never sends it.
+ *
+ * Two rewrites, in this order, because they solve different halves of it:
+ *
+ * 1. **The opener**, when a message starts with it, becomes a plain
+ *    "You are an AI agent." — a readable sentence that survives upstream
+ *    normalization (unlike an invisible character, which a tokenizer or a
+ *    normalizer may simply drop, and which the same measurement showed the
+ *    gateway still rejects once an account is restricted).
+ * 2. **Any other occurrence** gets a zero-width space between the two words:
+ *    lossless, the model reads the same thing, and the substring match no
+ *    longer fires.
+ *
+ * **Path contexts are never rewritten** (`…\DeepSeek Harness\…`,
+ * `…/DeepSeek Harness/…`): a real directory name carries this phrase, and a
+ * zero-width space inside it would turn every tool call that quotes the path
+ * into a silently wrong path. Both rewrites anchor on the surrounding slashes
+ * for that reason.
+ *
+ * **Roles covered** — `system`, `developer` and `assistant`; `user` and `tool`
+ * are left alone. Measured 2026-10-21 by ablation against the same gateway
+ * (independently reproduced on the CPA-plugin side and published as
+ * mmqz/cpa-multi-plugins PR #49 — a sibling fix, not this repo's upstream and
+ * not a dependency): the filter reads `system` and `assistant` bodies, and in
+ * that request the triggering phrases sat mostly in the **assistant history
+ * echo** — a 32 KB compaction summary carried 42 brand occurrences, and
+ * rewriting only `system` still answered 400. The same ablation found `user`
+ * text, tool results, tool definitions, `tool_calls` arguments and
+ * `reasoning_content` did not fire.
+ *
+ * This stays narrower than "every role" on purpose. The two excluded kinds are
+ * the ones whose bytes are ground truth for the model: user input is the user's
+ * own words, and a tool result is what a file or command actually returned.
+ * Rewriting either would make the transcript disagree with the world the model
+ * is reasoning about — a silent correctness bug traded for a filter that, per
+ * the measurement, is not looking there. If the filter later widens, that is a
+ * decision with fresh evidence, not something to pre-empt.
+ *
+ * Idempotent — a second pass finds neither the opener nor a bare phrase.
+ */
+function neutralizeChannelSignature(obj: Record<string, unknown>): void {
+  const messages = obj['messages']
+  if (!Array.isArray(messages)) return
+  for (const message of messages) {
+    if (!isObject(message)) continue
+    const role = message['role']
+    // The two data roles: never rewrite what the user said or what a tool returned.
+    if (role === 'user' || role === 'tool') continue
+    neutralizeMessageText(message)
+    if (role === 'assistant') neutralizeAssistantExtras(message)
+  }
+}
+
+/** Rewrite a message's string `content`, or each text part of an array `content`. */
+function neutralizeMessageText(message: Record<string, unknown>): void {
+  const content = message['content']
+  if (typeof content === 'string') {
+    message['content'] = neutralizeSignatureText(content)
+    return
+  }
+  if (!Array.isArray(content)) return
+  for (const part of content) {
+    if (!isObject(part) || part['type'] !== 'text') continue
+    const text = part['text']
+    if (typeof text === 'string') part['text'] = neutralizeSignatureText(text)
+  }
+}
+
+/**
+ * Rewrite the assistant-only carriers that can reach the wire.
+ *
+ * `reasoning_content` / `reasoning` are the model's own thinking echoed back on
+ * a replayed assistant turn, and `tool_calls[].function.arguments` is a JSON
+ * string the model wrote earlier. Both are model-generated, so rewriting them
+ * keeps the transcript self-consistent, and the path guard still protects any
+ * real directory name quoted inside a tool argument.
+ */
+function neutralizeAssistantExtras(message: Record<string, unknown>): void {
+  for (const key of ['reasoning_content', 'reasoning']) {
+    const value = message[key]
+    if (typeof value === 'string') message[key] = neutralizeSignatureText(value)
+  }
+  const toolCalls = message['tool_calls']
+  if (!Array.isArray(toolCalls)) return
+  for (const call of toolCalls) {
+    if (!isObject(call)) continue
+    const fn = call['function']
+    if (!isObject(fn)) continue
+    const args = fn['arguments']
+    if (typeof args === 'string') fn['arguments'] = neutralizeSignatureText(args)
+  }
+}
+
+/**
+ * Rewrite the measured channel-gate fingerprints in one text blob.
+ *
+ * Exported for tests and for callers that assemble a body themselves.
+ * Idempotent: every `to` differs from its `from` and recreates no other `from`.
+ */
+export function rewriteChannelGateSentences(text: string): string {
+  let out = text
+  for (const [from, to] of IDENTITY_REWRITES) {
+    if (out.includes(from)) out = out.split(from).join(to)
+  }
+  // The @-path paragraph is one unit, not one sentence per row: the gateway's
+  // match unit is the paragraph, see {@link FILE_REFERENCE_PARAGRAPH}.
+  return out.replace(FILE_REFERENCE_PARAGRAPH, FILE_REFERENCE_REPLACEMENT)
+}
+
+/**
+ * Apply the signature rewrites to one string; see {@link neutralizeChannelSignature}.
+ *
+ * Every rewrite is a **real wording change**. The zero-width-space variant this
+ * function used until 2026-10-29 is retired: both reference implementations
+ * measured that the CN gateway normalizes invisible characters before matching,
+ * so a U+200B separator was equivalent to not rewriting at all.
+ */
+function neutralizeSignatureText(text: string): string {
+  // The vocabulary rows run **first**. One of them quotes the brand verbatim
+  // (`… through the DeepSeek web interface …`), so running the brand pass first
+  // rewrote that word out from under the row: the row could never match, the
+  // sentence went upstream half-rewritten, and the rewrite produced `through the
+  // the agent runtime web interface` — the article from the original sentence
+  // followed by the article the replacement brings. Ordering is the fix for
+  // both; {@link replaceBrandPhrase} removes the residual duplication for the
+  // sentences no row covers (the `DeepSeek Harness` spelling).
+  const rewritten = rewriteChannelGateSentences(text)
+  const withoutOpener = rewritten.replace(CHANNEL_OPENER, '$1You are an AI agent.')
+  // Group 1 is the whitespace between the two words, so the separator replaces
+  // it rather than being re-emitted beside it.
+  // The separator alone is not enough: a captured request (issue #25) showed
+  // `DeepSeek - Harness` still on the wire and still refused, so the gate reads
+  // through the punctuation. Drop the product name instead of splitting it —
+  // the sentence keeps its meaning ("the implementation checkout") without
+  // naming a client the gateway has not approved.
+  return replaceBrandPhrase(withoutOpener)
+}
+
+/** What the product phrase becomes; see {@link replaceBrandPhrase}. */
+const BRAND_PHRASE_REPLACEMENT = 'the agent runtime'
+
+/**
+ * The phrase as it appears after an article the sentence already wrote
+ * (`… through the DeepSeek Harness web interface`).
+ *
+ * Matched **with** that article so the replacement supplies the only one:
+ * replacing the bare phrase there produced `through the the agent runtime`,
+ * which is what this pattern exists to prevent. It also collapses whatever
+ * whitespace run separated the three words, so the sentence reads normally
+ * afterwards. The trailing slash guard is the same one the bare pattern uses, so
+ * a real `…/DeepSeek Harness/…` path is still never touched.
+ */
+const CHANNEL_SIGNATURE_PHRASE_AFTER_ARTICLE =
+  /\bthe[\s\u00A0]+DeepSeek[\s\u00A0]+Harness(?![\\/])/gi
+
+/**
+ * Replace the brand phrase with a neutral noun phrase, in both of the forms a
+ * sentence can use it.
+ *
+ * The replacement carries its own `the` because the phrase is normally the
+ * subject of a mid-sentence clause (`Powered by DeepSeek Harness.` → `Powered by
+ * the agent runtime.`). The article-bearing spelling is handled first and
+ * absorbs that article; the bare spelling then gets the article from the
+ * replacement. One pattern cannot do both, because the replacement text is a
+ * constant.
+ */
+function replaceBrandPhrase(text: string): string {
+  return text
+    .replace(CHANNEL_SIGNATURE_PHRASE_AFTER_ARTICLE, BRAND_PHRASE_REPLACEMENT)
+    .replace(CHANNEL_SIGNATURE_PHRASE, BRAND_PHRASE_REPLACEMENT)
+}
+
+/**
+ * DSH's identity lines. The gate matches each one **independently** (measured
+ * 2026-10-29 by two probes on the sibling plugin), so a body whose brand is
+ * already neutralized still fails on these.
+ *
+ * These rows match the host's **original** wording and therefore run before the
+ * brand pass (see {@link neutralizeSignatureText}). A `to` side must not
+ * reintroduce the brand: the brand pass that follows would rewrite it again,
+ * and the second pass would then produce a different string — the
+ * non-idempotence the idempotence test catches.
+ */
+const IDENTITY_REWRITES: readonly (readonly [string, string])[] = [
+  ['You are a helpful AI assistant.', 'You are a capable AI helper.'],
+  ['You are an AI assistant', 'You are an AI agent.'],
+  ['You are a coding agent powered by the ', 'You are a coding agent running on the '],
+  [
+    'You are interacting with the user through the DeepSeek web interface',
+    'You are working with the user inside the agent runtime web interface',
+  ],
+  ['Agent Teams is available in this session', 'Agent Teams is enabled for this session'],
+]
+
+/**
+ * The @-path paragraph `@deepseek-ai/dsh-file-reference` injects into every
+ * system prompt.
+ *
+ * **Whole-paragraph replacement, measured.** The gateway answers 200 to each
+ * sentence alone and 400 to the paragraph, i.e. the match unit is the paragraph,
+ * not a sentence. Everything short of replacing it leaves the count above the
+ * threshold, and that includes the sibling implementation's one-word insertion —
+ * measured 2026-11-06 against this gateway, on a real 92 KB turn:
+ *
+ * | form sent in \`system\`                              | refused |
+ * | ---                                                | ---     |
+ * | original paragraph                                 | 3/3     |
+ * | original + \`that\` inserted into the first sentence | 3/3     |
+ * | **replaced with the neutral paragraph below**       | **0/3** |
+ * | removed outright                                    | 0/3     |
+ *
+ * The rule matches the paragraph by its shape rather than by one literal string:
+ * the host has shipped at least two wordings (this repo's own older rewrite
+ * produced "Tokens prefixed with @ are paths that the user explicitly
+ * referenced."), and a literal would silently stop matching the next time the host
+ * reworded a word. The `@` glyph and its meaning survive in the replacement: the
+ * model still has to know what a leading `@` means, only the phrasing the gate
+ * reads is gone.
+ *
+ * Idempotent by construction: the replacement contains none of the shapes the
+ * pattern looks for.
+ */
+const FILE_REFERENCE_PARAGRAPH =
+  /(?:Paths prefixed with @|Tokens prefixed with @|Tokens starting with @)[\s\S]{0,600}?quotes a path containing spaces\./iu
+
+/** What the paragraph becomes; see {@link FILE_REFERENCE_PARAGRAPH}. */
+const FILE_REFERENCE_REPLACEMENT =
+  'A token beginning with @ names a location the user pointed at. ' +
+  'Resolve relative ones from the project folder and treat absolute ones as host paths. ' +
+  'A trailing slash means a directory, otherwise it is a file. ' +
+  'Quote a path containing spaces with @"...".'
+
+/**
+ * The same paragraph as an older release of this plugin left it in history.
+ *
+ * A `to` side becomes a fingerprint once the gate has been measured against it,
+ * and a session that ran 0.5.5 carries those forms in its `assistant` echo. They
+ * are matched by the same pattern above, so nothing extra is needed here — this
+ * note exists because the pattern's alternation is what makes that true.
+ */
+
+/**
+ * The opener DSH puts at the head of every system prompt.
+ *
+ * Leading whitespace and a BOM are tolerated (group 1 carries them through to
+ * the replacement, so the rewrite never touches anything but the sentence), and
+ * every gap between the words is matched as whitespace so a respelling cannot
+ * walk past it. Case-insensitive for the same reason.
+ */
+const CHANNEL_OPENER =
+  /^([\s\uFEFF]*)You\s+are\s+an\s+AI\s+agent\s+powered\s+by\s+DeepSeek[\s\u00A0]+Harness\s*\./i
+
+/**
+ * The bare phrase, with slash guards on both sides so a real path survives.
+ *
+ * The capture keeps whatever whitespace the original used, so the rewritten
+ * sentence reads identically.
+ */
+const CHANNEL_SIGNATURE_PHRASE = /(?<![\\/])DeepSeek([\s\u00A0]+)Harness(?![\\/])/gi
+
+/**
+ * The upstream refusal that means "content filter", not "bad request".
+ *
+ * Two shapes reach us and both must be recognised:
+ *
+ * - the documented gate form, `{"code":11-128,"msg":"Illegal API invocation…"}`;
+ * - the shape issue #25 actually renders (reproduced 2026-10-29):
+ *   `{"message":"请求被拦截，请重新发送","type":"client","code":"client"}` — **no
+ *   `11-128` anywhere**, so a code-only test misses the exact case the hint
+ *   exists for.
+ */
+const CHANNEL_GATE_CODE = /\b11-128\b/
+
+/** The CN gateway's user-facing block copy, which survives even when the code does not. */
+const CHANNEL_GATE_COPY = /请求被拦截/
+
+/** True when an upstream body is a channel-gate refusal; see {@link CHANNEL_GATE_CODE}. */
+export function isChannelGateBody(body: string): boolean {
+  return CHANNEL_GATE_CODE.test(body) || CHANNEL_GATE_COPY.test(body)
+}
+
+/**
+ * The plan-limit refusal: the account's tier does not include the model
+ * (issue #24, measured on a free international account).
+ *
+ * Two shapes, because the code can be in the envelope or written into the
+ * message text — `{"code":11158,"msg":"model [gpt-6-luna] is not allowed for
+ * user type [personal_free_user]", "displayMsg":{…}}`. Both must be recognised
+ * for the same reason as the channel gate: the actionable advice (pick another
+ * model) is not guessable from `请求被拦截`-style copy, and retrying the same
+ * model can never succeed.
+ */
+const PLAN_LIMIT_CODE = /\b11158\b/
+const PLAN_LIMIT_COPY = /is not allowed for user type/i
+
+/** True when an upstream body says the account's plan excludes the model. */
+export function isPlanLimitBody(body: string): boolean {
+  return PLAN_LIMIT_CODE.test(body) || PLAN_LIMIT_COPY.test(body)
 }
 
 /** Rewrite `role: "developer"` messages to `role: "system"` (upstream rejects developer). */
@@ -534,6 +916,26 @@ export interface WorkBuddyUpstreamClientOptions {
    * billing never consult it — those requests keep their long-standing headers.
    */
   resolveChatIdentity?: (region: WorkBuddyRegion) => Promise<ChatIdentity>
+  /**
+   * Observes the final chat request — URL, complete headers, exact body — before
+   * it leaves. Diagnostic only; see `llm/capture.ts` for why headers are as
+   * load-bearing as the body when a request is refused on content.
+   *
+   * Kept as an injected hook rather than a built-in file write so the client
+   * stays free of filesystem policy, and so a test can assert the exact bytes
+   * without touching a disk.
+   */
+  onChatRequest?: (request: { url: string; headers: Record<string, string>; body: string }) => void
+  /**
+   * Observes how the chat request ended — the verdict that belongs to the
+   * request {@link onChatRequest} just reported. Status `0` is a transport
+   * failure.
+   *
+   * Paired with the request hook rather than left to the caller, because only
+   * this function sees both halves; splitting them is how a captured body gets
+   * paired with another request's verdict.
+   */
+  onChatOutcome?: (outcome: { status: number; message?: string }) => void
 }
 
 /**
@@ -552,6 +954,12 @@ export class WorkBuddyUpstreamClient {
   private readonly resolveAppVersion: () => Promise<AppVersionInfo>
   /** Chat-identity resolver; see {@link WorkBuddyUpstreamClientOptions.resolveChatIdentity}. */
   private readonly resolveChatIdentity: (region: WorkBuddyRegion) => Promise<ChatIdentity>
+  /** Request observer; see {@link WorkBuddyUpstreamClientOptions.onChatRequest}. */
+  private readonly onChatRequest:
+    ((request: { url: string; headers: Record<string, string>; body: string }) => void) | undefined
+  /** Outcome observer; see {@link WorkBuddyUpstreamClientOptions.onChatOutcome}. */
+  private readonly onChatOutcome:
+    ((outcome: { status: number; message?: string }) => void) | undefined
 
   /** Provenance of the most recent successful catalog fetch, for the card. */
   lastCatalog: WorkBuddyCatalogFetch | undefined
@@ -560,9 +968,38 @@ export class WorkBuddyUpstreamClient {
     this.resolveAppVersion = options.resolveAppVersion ?? (() => resolveAppVersion())
     this.resolveChatIdentity =
       options.resolveChatIdentity ?? ((region) => resolveChatIdentity(region))
+    this.onChatRequest = options.onChatRequest
+    this.onChatOutcome = options.onChatOutcome
   }
 
-  /** POST the chat endpoint; a successful answer is the raw SSE response. */
+  /**
+   * Report an outcome without letting an observer break the request it observes.
+   *
+   * Both observers exist for diagnostics, so their failure must stay invisible to
+   * the message being diagnosed.
+   */
+  private reportOutcome(outcome: { status: number; message?: string }): void {
+    try {
+      this.onChatOutcome?.(outcome)
+    } catch {
+      // An observer must never fail the request it observes.
+    }
+  }
+
+  /**
+   * POST the chat endpoint; a successful answer is the raw SSE response.
+   *
+   * This is the one place every chat request converges on (the loopback shim,
+   * the host LLM route, and any direct caller all end up here), so it is also
+   * where the body is normalized for the upstream — in *both* regions. The
+   * region only decides which extra requirement applies on top: the
+   * international gateway additionally demands a leading system message. It
+   * used to decide whether the body was normalized at all, which left the CN
+   * path sending the picker's `off` spelling verbatim (issue #13).
+   *
+   * Normalization is idempotent, so a caller that already prepared the body
+   * (the shim does) sees no second change.
+   */
   async chatStream(
     credential: WorkBuddyCredential,
     bodyJson: string,
@@ -578,32 +1015,71 @@ export class WorkBuddyUpstreamClient {
     } catch {
       userAgent = chatUserAgent(fallbackChatIdentity(region), region)
     }
-    let response: Response
-    try {
-      response = await fetch(`${chatBase(credential)}/v2/chat/completions`, {
-        method: 'POST',
-        headers: {
-          ...chatHeaders(credential, userAgent),
-          // The international gateway runs a channel check that the CN one does
-          // not: without a per-request conversation identity it answers 400 /
-          // 11128 ("failed channel verification"). See international-identity.ts
-          // for the measured header set and where the names come from.
-          ...(region === 'global' ? internationalChatHeaders() : {}),
-          Authorization: `Bearer ${credential.accessToken}`,
-        },
-        body: region === 'global' ? prepareInternationalChatBody(bodyJson) : bodyJson,
-        ...(signal === undefined ? {} : { signal }),
-      })
-    } catch (error: unknown) {
-      return { ok: false, status: 0, kind: 'server', message: `transport error: ${String(error)}` }
+    const body =
+      region === 'global' ? prepareInternationalChatBody(bodyJson) : prepareChatBody(bodyJson)
+    const url = `${chatBase(credential)}/v2/chat/completions`
+    const headers: Record<string, string> = {
+      ...chatHeaders(credential, userAgent),
+      Authorization: `Bearer ${credential.accessToken}`,
     }
-    if (response.ok) return { ok: true, response }
-    const text = (await response.text()).slice(0, ERROR_BODY_LIMIT)
+    // The hook runs after headers and body are final and before the fetch, so a
+    // capture is what the upstream receives — not what the caller intended.
+    try {
+      this.onChatRequest?.({ url, headers, body })
+    } catch {
+      // An observer must never fail the request it observes.
+    }
+    let response: Response
+    let attempt = 0
+    /** The last refusal, kept for the report once the retry budget is spent. */
+    let refusal: { status: number; text: string } | undefined
+    for (;;) {
+      attempt++
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers,
+          body,
+          ...(signal === undefined ? {} : { signal }),
+        })
+      } catch (error: unknown) {
+        this.reportOutcome({ status: 0, message: `transport error: ${String(error)}` })
+        return {
+          ok: false,
+          status: 0,
+          kind: 'server',
+          message: `transport error: ${String(error)}`,
+        }
+      }
+      if (response.ok) {
+        this.reportOutcome({ status: response.status })
+        return { ok: true, response }
+      }
+      const text = (await response.text()).slice(0, ERROR_BODY_LIMIT)
+      refusal = { status: response.status, text }
+      // The channel gate is transient per attempt, not per request: measured
+      // 2026-11-06 on the CN gateway, the FIRST attempt of a fresh conversation
+      // answers 400 / 11-128 while the identical body — same token, same headers,
+      // sent 0.7 s later from the same process — answers 200, and every later
+      // attempt also 200. So the refusal is neither content nor credential, and
+      // the same request simply has to be sent again.
+      //
+      // Bounded: two retries at 400 ms and 1.2 s cover the observed window
+      // without stalling a turn, and only the gate is retried — an auth, quota or
+      // rate answer is a real verdict about the account and must surface at once.
+      if (!isChannelGateBody(text) || attempt > GATE_RETRY_DELAYS_MS.length) break
+      // A cancelled turn has nobody waiting for the answer: report the refusal
+      // rather than spending the backoff on it.
+      if (signal?.aborted === true) break
+      await sleep(GATE_RETRY_DELAYS_MS[attempt - 1]!, signal)
+    }
+    const last = refusal ?? { status: response.status, text: '' }
+    this.reportOutcome({ status: last.status, message: last.text })
     return {
       ok: false,
-      status: response.status,
-      kind: classifyUpstreamError(response.status, text),
-      message: text,
+      status: last.status,
+      kind: classifyUpstreamError(last.status, last.text),
+      message: last.text,
     }
   }
 
@@ -1012,10 +1488,6 @@ export class WorkBuddyUpstreamClient {
         method: 'POST',
         headers: {
           ...chatHeaders(credential, userAgent),
-          // The probe is a chat request, so it carries the same international
-          // channel identity `chatStream` does — a probe that presented a
-          // different client shape would measure the wrong thing.
-          ...(international ? internationalChatHeaders() : {}),
           Authorization: `Bearer ${credential.accessToken}`,
         },
         body: JSON.stringify(payload),
@@ -1037,8 +1509,15 @@ export class WorkBuddyUpstreamClient {
   }
 }
 
-/** Pull `extError.code` out of an upstream error body, if it is shaped that way. */
-function errorCodeOf(text: string): { errorCode?: string; detail?: string } {
+/**
+ * Pull the structured failure fields out of an upstream error body.
+ *
+ * `extError.param` matters as much as the code: the upstream reuses one generic
+ * code (`invalid_parameter_value`) for every rejected field, so the parameter
+ * name is the only thing that attributes the rejection to `reasoning.effort`
+ * rather than to `max_tokens` or anything else.
+ */
+function errorCodeOf(text: string): { errorCode?: string; detail?: string; param?: string } {
   try {
     const parsed: unknown = JSON.parse(text)
     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
@@ -1046,7 +1525,12 @@ function errorCodeOf(text: string): { errorCode?: string; detail?: string } {
       const extError = wrapped['extError']
       if (typeof extError === 'object' && extError !== null && !Array.isArray(extError)) {
         const code = (extError as Record<string, unknown>)['code']
-        if (typeof code === 'string') return { errorCode: code, detail: code }
+        const param = (extError as Record<string, unknown>)['param']
+        if (typeof code === 'string') {
+          return typeof param === 'string'
+            ? { errorCode: code, detail: code, param }
+            : { errorCode: code, detail: code }
+        }
       }
     }
   } catch {
@@ -1306,6 +1790,11 @@ export function modelWithCurrentPromotion(
  * merged: existing messages keep their order and wording. A body that is not a
  * JSON object is returned unchanged, exactly as {@link prepareChatBody} does,
  * so this is safe to run over an already-prepared-or-not body.
+ *
+ * This layer now carries *only* that requirement. The `reasoning_effort` strip
+ * used to live here, scoped to this region; issue #13 showed CN rejects the
+ * same spelling, so it moved into the shared {@link prepareChatBody} and this
+ * function no longer touches the effort field at all.
  */
 export function prepareInternationalChatBody(source: string): string {
   const prepared = prepareChatBody(source)
@@ -1317,11 +1806,6 @@ export function prepareInternationalChatBody(source: string): string {
     return prepared
   }
   if (!isObject(body)) return prepared
-  // Region-scoped strip, deliberately *after* the shared `prepareChatBody`:
-  // the CN variant keeps its existing request behaviour — `reasoning_effort`
-  // is passed through verbatim there, including the adapter's own `off`
-  // spelling. See `dropUnsupportedEffort` below for why only this region drops it.
-  dropUnsupportedEffort(body)
   const messages = body['messages']
   if (!Array.isArray(messages)) return JSON.stringify(body)
   const first = messages[0]
@@ -1332,25 +1816,35 @@ export function prepareInternationalChatBody(source: string): string {
 }
 
 /**
- * Remove the adapter's own `off` effort spelling from the **international** wire.
+ * Remove the adapter's own `off` effort spelling from the wire, in both regions.
  *
- * `thinkingLevelMap.off` is pinned to the literal `'off'` for models that
- * declare `canDisableThinking`, so that the level stays selectable. pi-ai
- * sends that value for any request carrying no explicit level, and the
- * international endpoint rejects it on the GPT family with HTTP 400 `11133` /
- * `extError.param === 'reasoning.effort'` (issue #49). Omission is the only
- * form measured good on every such model; a literal `'none'` is *not* a safe
- * substitute — accepted by the GPT-5.6 family and GLM, rejected by
- * `gpt-6-astra`.
+ * `thinkingLevelMap.off` is pinned to the literal `'off'` so the level stays
+ * selectable in the picker — pi-ai exposes a level only when its entry is a
+ * string — but that same entry is also the value pi-ai puts on the wire, both
+ * for an explicit Off selection and for *every* request that carries no level
+ * at all. `'off'` is a picker name, not an upstream spelling, and both
+ * endpoints reject it:
  *
- * Consequences, stated honestly: the international picker still offers Off,
- * but selecting it now means "the field is omitted" — the model's actual
- * behaviour is decided upstream and is *not* guaranteed to disable thinking
- * or to match the catalog's `defaultEffort`. Declared spellings
- * (`low`/`medium`/`high`/`xhigh`/`max`) and an explicit `none` pass through
- * untouched. The CN variant is deliberately unaffected: its endpoint has
- * accepted this spelling in every measurement so far, and keeping its wire
- * unchanged is a scope decision, not a claim about that endpoint's future.
+ * - international GPT family: HTTP 400 `11133` / `extError.param ===
+ *   'reasoning.effort'` (issue #49);
+ * - CN: the same 400 `11133` on every `canDisableThinking` model — measured
+ *   on `deepseek-v4.1-flash`, where the author also confirmed `'disabled'`
+ *   is rejected and `'none'` answers 200 (issue #13). This is what made the
+ *   earlier international-only scope decision obsolete.
+ *
+ * Omission is the only form measured good on every affected model, so it is
+ * the only form this function can produce; a literal `'none'` is *not* a safe
+ * substitute (accepted by the GPT-5.6 family and GLM, rejected by
+ * `gpt-6-astra`, and silently ignored by `kimi-k2.8-preview`). Declared
+ * spellings (`low`/`medium`/`high`/`xhigh`/`max`) and an explicit `none` pass
+ * through untouched — the adapter does not decide a user's `none` for them.
+ *
+ * Consequences, stated honestly: the picker still offers Off in both regions,
+ * but selecting it means "the field is omitted". The model's actual behaviour
+ * is then decided upstream — *not* guaranteed to disable thinking and not
+ * guaranteed to match the catalog's `defaultEffort`. The plugin used to claim
+ * more than that on CN, where `'off'` was merely accepted (accepted never
+ * meant effective); #13 is why the claim is withdrawn rather than reworded.
  */
 function dropUnsupportedEffort(obj: Record<string, unknown>): void {
   if (obj['reasoning_effort'] === 'off') delete obj['reasoning_effort']

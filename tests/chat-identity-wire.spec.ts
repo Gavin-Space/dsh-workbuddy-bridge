@@ -71,9 +71,14 @@ describe('chatStream identity', () => {
     expect(headers['X-Product']).toBe('SaaS')
     expect(headers['Authorization']).toBe('Bearer at')
     expect(headers['X-Refresh-Token']).toBeUndefined()
-    expect(init.body).toBe(
-      JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
-    )
+    // The body is normalized at this layer for both regions (issue #13), so the
+    // CN wire carries the forced `stream: true` rather than the caller's bytes.
+    // Nothing else is added: the payload keeps its model and messages as sent.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'm',
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+    })
   })
 
   it('names the international product in the UA and still prepends the first system message', async () => {
@@ -215,5 +220,58 @@ describe('unchanged paths (regression pin)', () => {
     const [url, init] = wire.last()
     expect(url).toBe('https://www.codebuddy.cn/v2/billing/meter/get-user-resource')
     expect((init.headers as Record<string, string>)['User-Agent']).toBeUndefined()
+  })
+})
+
+describe('intl channel identity headers (issue #21)', () => {
+  const TRACE_ID = /^[0-9a-f]{32}$/
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  const QUINTET = [
+    'X-Request-ID',
+    'X-Conversation-ID',
+    'X-Conversation-Request-ID',
+    'X-Conversation-Message-ID',
+  ] as const
+
+  it('sends the trace/conversation quintet on global chat requests', async () => {
+    const wire = captureFetch('{}')
+    const result = await client().chatStream(
+      GLOBAL,
+      JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+    )
+    expect(result.ok).toBe(true)
+    const headers = (wire.last()[1].headers ?? {}) as Record<string, string>
+    expect(headers['X-Trace-ID']).toMatch(TRACE_ID)
+    for (const name of QUINTET) expect(headers[name]).toMatch(UUID)
+  })
+
+  it('mints fresh ids per request, not one set reused across calls', async () => {
+    const first = captureFetch('{}')
+    await client().chatStream(GLOBAL, JSON.stringify({ model: 'm', messages: [] }))
+    const h1 = (first.last()[1].headers ?? {}) as Record<string, string>
+    const second = captureFetch('{}')
+    await client().chatStream(GLOBAL, JSON.stringify({ model: 'm', messages: [] }))
+    const h2 = (second.last()[1].headers ?? {}) as Record<string, string>
+    expect(h1['X-Conversation-ID']).not.toBe(h2['X-Conversation-ID'])
+  })
+
+  it('keeps the trace id a bare 32-hex id, never a UUID', async () => {
+    // 反向守卫，不是对当前形状的复述：网关最可能收紧的正是 trace-id 的格式细节，
+    // 而"把五个 id 统一到同一个 UUID helper"是最自然的重构方向。真发生时，
+    // 上面的 TRACE_ID 正则会以一条很难读懂的失败盖住原因 —— 这条先把话说清楚。
+    const wire = captureFetch('{}')
+    await client().chatStream(GLOBAL, JSON.stringify({ model: 'm', messages: [] }))
+    const traceId = ((wire.last()[1].headers ?? {}) as Record<string, string>)['X-Trace-ID'] ?? ''
+    expect(traceId).not.toMatch(UUID)
+    expect(traceId).not.toContain('-')
+    expect(traceId).toHaveLength(32)
+  })
+
+  it('keeps the CN wire free of the quintet', async () => {
+    const wire = captureFetch('{}')
+    await client().chatStream(CN, JSON.stringify({ model: 'm', messages: [] }))
+    const headers = (wire.last()[1].headers ?? {}) as Record<string, string>
+    expect(headers['X-Trace-ID']).toBeUndefined()
+    for (const name of QUINTET) expect(headers[name]).toBeUndefined()
   })
 })

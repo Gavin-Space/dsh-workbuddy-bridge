@@ -96,7 +96,7 @@ export function defaultWorkBuddyElectronPath(
   if (discovery === 'windows-workbuddy-ai') {
     // The international installer's default root. `%LOCALAPPDATA%\Programs\WorkBuddyAI`
     // is the per-user location the international installer writes; the
-    // machine-wide root is covered by {@link windowsElectronCandidates}.
+    // machine-wide root is covered by the registry discovery.
     return join(localAppData, 'Programs', 'WorkBuddyAI', WINDOWS_ELECTRON_FILENAME_AI)
   }
   return undefined

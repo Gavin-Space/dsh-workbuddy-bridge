@@ -124,8 +124,8 @@ function windowsAppRoots(): string[] {
 }
 
 /**
- * The Windows install's version: the `version` file first, then the install
- * manifest's `appVersion`.
+ * The Windows install's version: the install manifest's `appVersion` first,
+ * then the bare `version` file.
  *
  * The `version` file holds a build number (`37.10.3-42`), which is not the
  * `N.N.N` the gateway compares, so the manifest's `appVersion` (`5.8.4`) wins

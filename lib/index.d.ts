@@ -426,6 +426,13 @@ interface ProbeAttempt {
   streamed: boolean;
   /** `extError.code` from a JSON error body, when present. */
   errorCode?: string;
+  /**
+   * `extError.param` from the same body.
+   *
+   * Load-bearing since the upstream started reusing one generic rejection code
+   * for every field: it is what attributes the rejection to the effort value.
+   */
+  param?: string;
   /** Free-form detail for logs; never shown as a capability claim. */
   detail?: string;
 }
@@ -615,13 +622,22 @@ declare function regionOf(domain: string): WorkBuddyRegion;
  * Normalize an OpenAI chat-completions body for the WorkBuddy upstream:
  * force `stream: true` (the upstream rejects non-streaming), flatten
  * `tool_choice` (the upstream's field is a string; object forms return 400),
- * and rewrite `developer` messages as `system`.
+ * rewrite `developer` messages as `system`, neutralize the channel signature
+ * (see {@link neutralizeChannelSignature}), and drop the adapter's own `off`
+ * effort spelling (see {@link dropUnsupportedEffort}).
  *
  * The `developer` rewrite is load-bearing: pi-ai emits the system prompt as
  * `role: "developer"` (the OpenAI convention it adopted), but the WorkBuddy
  * upstream rejects that role with HTTP 400 code 11128 ("Illegal API
  * invocation from an unapproved channel"). Rewriting to `system` is the
  * compatible spelling the upstream accepts.
+ *
+ * Every transformation here is region-agnostic on purpose. The two endpoints
+ * differ in what they *add* (the international one also needs a leading system
+ * prompt — see {@link prepareInternationalChatBody}), not in what they reject:
+ * both refuse the picker's `off` spelling, which is why that strip lives here
+ * rather than in the international layer (issue #13 reversed the earlier
+ * international-only scope decision, which rested on CN accepting it).
  */
 declare function prepareChatBody(source: string): string;
 /** Provenance of one successful catalog fetch, surfaced by the status card. */
@@ -642,6 +658,33 @@ interface WorkBuddyUpstreamClientOptions {
    * billing never consult it — those requests keep their long-standing headers.
    */
   resolveChatIdentity?: (region: WorkBuddyRegion) => Promise<ChatIdentity>;
+  /**
+   * Observes the final chat request — URL, complete headers, exact body — before
+   * it leaves. Diagnostic only; see `llm/capture.ts` for why headers are as
+   * load-bearing as the body when a request is refused on content.
+   *
+   * Kept as an injected hook rather than a built-in file write so the client
+   * stays free of filesystem policy, and so a test can assert the exact bytes
+   * without touching a disk.
+   */
+  onChatRequest?: (request: {
+    url: string;
+    headers: Record<string, string>;
+    body: string;
+  }) => void;
+  /**
+   * Observes how the chat request ended — the verdict that belongs to the
+   * request {@link onChatRequest} just reported. Status `0` is a transport
+   * failure.
+   *
+   * Paired with the request hook rather than left to the caller, because only
+   * this function sees both halves; splitting them is how a captured body gets
+   * paired with another request's verdict.
+   */
+  onChatOutcome?: (outcome: {
+    status: number;
+    message?: string;
+  }) => void;
 }
 /**
  * Upstream HTTP client. One instance serves the whole plugin; requests take
@@ -659,10 +702,34 @@ declare class WorkBuddyUpstreamClient {
   private readonly resolveAppVersion;
   /** Chat-identity resolver; see {@link WorkBuddyUpstreamClientOptions.resolveChatIdentity}. */
   private readonly resolveChatIdentity;
+  /** Request observer; see {@link WorkBuddyUpstreamClientOptions.onChatRequest}. */
+  private readonly onChatRequest;
+  /** Outcome observer; see {@link WorkBuddyUpstreamClientOptions.onChatOutcome}. */
+  private readonly onChatOutcome;
   /** Provenance of the most recent successful catalog fetch, for the card. */
   lastCatalog: WorkBuddyCatalogFetch | undefined;
   constructor(options?: WorkBuddyUpstreamClientOptions);
-  /** POST the chat endpoint; a successful answer is the raw SSE response. */
+  /**
+   * Report an outcome without letting an observer break the request it observes.
+   *
+   * Both observers exist for diagnostics, so their failure must stay invisible to
+   * the message being diagnosed.
+   */
+  private reportOutcome;
+  /**
+   * POST the chat endpoint; a successful answer is the raw SSE response.
+   *
+   * This is the one place every chat request converges on (the loopback shim,
+   * the host LLM route, and any direct caller all end up here), so it is also
+   * where the body is normalized for the upstream — in *both* regions. The
+   * region only decides which extra requirement applies on top: the
+   * international gateway additionally demands a leading system message. It
+   * used to decide whether the body was normalized at all, which left the CN
+   * path sending the picker's `off` spelling verbatim (issue #13).
+   *
+   * Normalization is idempotent, so a caller that already prepared the body
+   * (the shim does) sees no second change.
+   */
   chatStream(credential: WorkBuddyCredential, bodyJson: string, signal?: AbortSignal): Promise<WorkBuddyChatResult>;
   /** POST the token-refresh endpoint; the caller merges the outcome. */
   refreshToken(credential: WorkBuddyCredential): Promise<WorkBuddyRefreshOutcome>;
@@ -835,6 +902,11 @@ declare function modelWithCurrentPromotion(model: WorkBuddyUpstreamModel, now?: 
  * merged: existing messages keep their order and wording. A body that is not a
  * JSON object is returned unchanged, exactly as {@link prepareChatBody} does,
  * so this is safe to run over an already-prepared-or-not body.
+ *
+ * This layer now carries *only* that requirement. The `reasoning_effort` strip
+ * used to live here, scoped to this region; issue #13 showed CN rejects the
+ * same spelling, so it moved into the shared {@link prepareChatBody} and this
+ * function no longer touches the effort field at all.
  */
 declare function prepareInternationalChatBody(source: string): string;
 //#endregion

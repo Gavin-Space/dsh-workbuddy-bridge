@@ -2,27 +2,65 @@
   <img src="icon.svg" alt="dsh-workbuddy-bridge" width="80" height="80">
 </p>
 
-<h1 align="center">dsh-workbuddy-bridge</h1>
+<h1 align="center">dsh-workbuddy-bridge <sub>· fixed fork</sub></h1>
 
 <div align="center">
   <p><strong>WorkBuddy desktop models in DeepSeek Harness</strong></p>
   <p><em>把 WorkBuddy 桌面 App 的模型接进 DSH 对话窗口</em></p>
 
   <p>
-    <a href="https://www.npmjs.com/package/dsh-workbuddy-bridge"><img src="https://img.shields.io/npm/v/dsh-workbuddy-bridge?style=flat" alt="npm"></a>
-    <a href="https://github.com/zlZayn/dsh-workbuddy-bridge/actions/workflows/ci.yml"><img src="https://github.com/zlZayn/dsh-workbuddy-bridge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/DeepSeek%20Harness-Plugin-4176E6?style=flat" alt="DeepSeek Harness Plugin"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
+    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat&logo=deepseek&logoColor=white" alt="powered by dsh"></a>
   </p>
 
   <p>
-    Per-version changes → <a href="https://github.com/zlZayn/dsh-workbuddy-bridge/releases">Releases</a> (one-to-one with npm versions)
+    <a href="https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/actions/workflows/ci.yml"><img src="https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://www.npmjs.com/package/dsh-workbuddy-bridge"><img src="https://img.shields.io/npm/v/dsh-workbuddy-bridge?style=flat" alt="npm"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat" alt="MIT License"></a>
+    <a href="https://www.npmjs.com/package/dsh-workbuddy-bridge"><img src="https://img.shields.io/badge/SLSA-Build%20L2-green?logo=slsa&style=flat" alt="SLSA Build L2"></a>
+  </p>
+
+  <p>
+    Per-version changes → <a href="https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/releases">Releases</a> (one-to-one with npm versions)
   </p>
 
   <p>
     <strong><a href="README.md">简体中文</a></strong> · <a href="README_en.md">English</a>
   </p>
 </div>
+
+---
+
+## This is a fork
+
+This repository is a modified version of [zlZayn/dsh-workbuddy-bridge](https://github.com/zlZayn/dsh-workbuddy-bridge) **v0.5.8**;
+the original copyright and MIT license are fully preserved — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Upstream v0.5.8 already ships its own international channel-identity header fix (`X-Trace-ID` + four `X-Conversation-*` headers);
+on top of that, this fork adds three changes:
+
+| Issue | Upstream v0.5.8 behavior | This fork |
+|---|---|---|
+| International version resolution | Not readable on Windows; catalog UA falls back to the built-in `5.5.2` | Reads the real version from `install-manifest.json` (e.g. `5.8.4`) |
+| International credential decryption | Only knows `WorkBuddy.exe`; the international app either has no binary found or uses the wrong product's key | Auto-discovers the international app's own `WorkBuddyAI.exe` (`windows-workbuddy-ai` strategy); no `WORKBUDDY_ELECTRON_BIN` needed |
+| Stale model catalog | A live catalog is never refreshed once fetched; pricing/promotion changes (e.g. hy4 going paid) need a restart | `CATALOG_TTL_SWEEPS = 180`; aged catalogs are re-fetched automatically |
+
+All three changes live on the host half (`src/index.ts`, `src/protocol/app-version.ts`, `src/credential/`);
+**CN requests are untouched**. Details in [NOTICE](NOTICE).
+
+### Install directly from GitHub
+
+This repo **commits the built `lib/`**, so no build step is needed:
+
+```sh
+dsh plugin --profile web add github:Gavin-Space/dsh-workbuddy-bridge
+dsh web
+```
+
+For Desktop and TUI replace `--profile web` with `desktop` / `dsh-tui`.
+
+### Upstream docs still apply
+
+The capability description, plugin-page usage, and reasoning-tier design below are unchanged and can be read as-is.
+The npm / CI / Releases badges and links point at the upstream repository; this fork does not publish to npm.
 
 ---
 
@@ -37,7 +75,7 @@ models appear directly in the DSH model picker — no separate provider to confi
 <p align="center">
   <img src="assets/model-picker.png" alt="WorkBuddy models in the DSH model picker" width="300">
   <br>
-  <em>The CN version forms its own group in the model picker, each model carrying its credit rate and promo
+  <em>Chinese UI screenshot: The CN version forms its own group in the model picker, each model carrying its credit rate and promo
   badge; installing the international version adds a "WorkBuddy AI" group the same way.</em>
 </p>
 
@@ -50,6 +88,8 @@ models appear directly in the DSH model picker — no separate provider to confi
   on the plugin page. The bulb means "this model can switch levels"; a declared model shows it too, it just
   has nothing to detect. A switchable model also carries a **default level** (the upstream's own declaration
   when it has one, otherwise `high`), so the picker no longer offers "Default".
+  **Off means "send no level parameter"**: neither endpoint accepts that literal, so the plugin never puts it
+  on the wire — whether thinking is then actually disabled is up to the upstream, and the plugin makes no claim.
 - **Credit in view** — each reply shows what it consumed, and remaining credit sits beside the model picker.
   Nothing renders when a figure is unavailable.
 - **Model visibility** — tick which models appear in the picker on the card's "Models" tab, saved per
@@ -60,14 +100,14 @@ models appear directly in the DSH model picker — no separate provider to confi
 <p align="center">
   <img src="assets/composer-row.png" alt="The composer row: the coin and balance, the reasoning-level bulb and the model name in one line" width="560">
   <br>
-  <em>The everyday view in the conversation window: the coin and its balance, the reasoning-level bulb, then the
+  <em>Chinese UI screenshot: The everyday view in the conversation window: the coin and its balance, the reasoning-level bulb, then the
   model name — one row, left to right.</em>
 </p>
 
 <p align="center">
   <img src="assets/plugin-page.png" alt="Plugin detail page: the configuration form and the two status cards" width="480">
   <br>
-  <em>The plugin page: the configuration form on top, two cards below, each following its own app's sign-in.</em>
+  <em>Chinese UI screenshot: The plugin page: the configuration form on top, two cards below, each following its own app's sign-in.</em>
 </p>
 
 ## Install
@@ -86,7 +126,7 @@ the terminal plugin `@deepseek-harness-tui/dsh-tui` — see its docs).
 Or from source:
 
 ```sh
-git clone https://github.com/zlZayn/dsh-workbuddy-bridge.git
+git clone https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge.git
 cd dsh-workbuddy-bridge
 pnpm install && pnpm build
 dsh plugin --profile web add "$PWD"
@@ -107,14 +147,14 @@ the description and takes effect on save:
 <p align="center">
   <img src="assets/models-tab.png" alt="Models tab: visibility, windows, rates" width="480">
   <br>
-  <em>The Models tab: tick which models appear in the picker, and read each one's window and rate.</em>
+  <em>Chinese UI screenshot: The Models tab: tick which models appear in the picker, and read each one's window and rate.</em>
 </p>
 
 <p align="center">
   <img src="assets/detection-tab.png" alt="Detection tab: one row per reasoning model" width="300">
   <img src="assets/credits-tab.png" alt="Credits tab: the total balance and per-package allowances" width="300">
   <br>
-  <em>Left, "Detection": one row per reasoning model — press the button to confirm which reasoning levels it
+  <em>Chinese UI screenshots: Left, "Detection": one row per reasoning model — press the button to confirm which reasoning levels it
   accepts. Right, "Credits": the total balance, each package's allowance as a row below.</em>
 </p>
 
@@ -130,7 +170,7 @@ Mechanism and trade-offs in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 <p align="center">
   <img src="assets/reasoning-levels-declared.png" alt="The reasoning-level control: levels declared upstream, detect disabled" width="300">
   <br>
-  <em>A model with declared levels: the bulb is lit, the levels are directly selectable, and detection is disabled.</em>
+  <em>Chinese UI screenshot: A model with declared levels: the bulb is lit, the levels are directly selectable, and detection is disabled.</em>
 </p>
 
 ## Compatibility and limits
@@ -161,4 +201,4 @@ maintainer map → [AGENTS.md](AGENTS.md).
 
 ## Contributing
 
-Process and local hooks → [CONTRIBUTING.md](CONTRIBUTING.md). Bugs and requests go to the repo Issues.
+Bugs and requests go to the repo Issues.

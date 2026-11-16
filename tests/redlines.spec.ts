@@ -41,6 +41,32 @@ describe('依赖分层', () => {
     expect(missing).toEqual([])
   })
 
+  it('每个 peer 的版本必须与同名 dev 的版本逐字相等', () => {
+    // 组织判据「peer and dev versions must agree」的执行体。两边一旦漂开，本机装出来参与
+    // 编译与测试的版本，和声明给宿主的那一个就不是同一个 —— 类型检查于是对着另一棵树假绿。
+    // 2026-10-20 实测三处漂移（@deepseek-ai/cordis、@deepseek-ai/schemastery、react-dom），
+    // 另三个仓逐条相等而本仓不是，判据于是长期只写在散文里。
+    //
+    // **范围是全部 peer，不只 @deepseek-ai/***：`react-dom` 正是非官方包里的那一处漂移；
+    // 只查官方包会让这条判据对一半清单成立，而「一半成立」在绿的时候看不出差别。
+    //
+    // 对齐方向固定为「dev 跟 peer」：这是组织判据 + 声明面整洁，不是兼容性判断 —— 兼容性由
+    // `engines.dsh` 单独决定（自 0.2.1-alpha.4 起，包声明了 `engines.dsh` 就只按它判，
+    // `@deepseek-ai/dsh*` 的 peer 区间不参与判定，见宿主 plugin-compatibility.ts）。
+    // 「peer 决定可装性」是 0.2.1-alpha.4 之前的规则，本条判据不从那里取理由。
+    const peers = Object.keys(pkg.peerDependencies)
+    // 自检：peer 清单为空时下面那条断言恒为真 —— 那是「判据没跑到」，不是「判据通过」。
+    expect(peers.length).toBeGreaterThan(0)
+    const drift = peers
+      .filter((name) => pkg.devDependencies[name] !== undefined)
+      .filter((name) => pkg.devDependencies[name] !== pkg.peerDependencies[name])
+      .map(
+        (name) =>
+          `${name}: peer "${pkg.peerDependencies[name]}" dev "${pkg.devDependencies[name]}"`,
+      )
+    expect(drift).toEqual([])
+  })
+
   it('dsh 平台包的 peer 与 dev 都必须能读出一个下限', () => {
     const bounds = Object.keys(pkg.peerDependencies).filter((name) =>
       name.startsWith('@deepseek-ai/dsh'),
@@ -262,6 +288,135 @@ describe('浏览器半体产物不内联宿主运行时', () => {
 })
 
 /**
+ * 浮层定位：**CSS 锚点，不是 JavaScript**。
+ *
+ * 宿主在 0.2.2 的 rc 线里删掉了 `ui-primitives` 的 `useAnchoredPosition` 值导出
+ * （迁移指南要求改用 CSS Anchor Positioning），本仓当时还在 import 它。它**编译得过**——
+ * 本仓的 devDependencies 比在跑的宿主慢一个 rc，`tsc` 对着旧包照样认这个符号——于是缺陷
+ * 只在浏览器里、且只在用户选中 WorkBuddy 模型（控件真的挂载）时才炸：
+ * `TypeError: ... is not a function`，整个槽条目被宿主边界判为崩溃。
+ *
+ * 所以判据落在**产物**上而不是源码上：源码里留一句注释都可能被打包器原样带下去（`process`
+ * 那条坑同源），而产物里出现这个名字就说明它又被 import 进来了。名字在这里写全，`src/` 里
+ * 只写「宿主已删的那个 hook」—— 见 probe-control.tsx 头部注释。
+ */
+describe('浮层定位走 CSS 锚点', () => {
+  const REMOVED_BY_HOST = 'useAnchoredPosition'
+  const clientPath = new URL('../lib/client.js', import.meta.url)
+  const bundle = existsSync(clientPath) ? readFileSync(clientPath, 'utf8') : undefined
+  const source = read('src/client/probe-control.tsx')
+  const stylesheet = read('src/client/probe-control.module.css')
+
+  /**
+   * 一条规则块的块内容：按**整选择器**匹配，注释先剥掉（本仓每条规则前面都有一段说明，
+   * 注释里出现的 `.trigger` 不该被当成规则）。
+   */
+  function rule(css: string, selector: string): string {
+    const body = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, candidate, block] of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if ((candidate ?? '').trim() === selector) return block ?? ''
+    }
+    return ''
+  }
+
+  it('产物里不出现宿主已删的定位 hook', () => {
+    // 产物缺失时不能当「通过」—— 但也别假红：CI 的顺序保证 build 先于 test
+    // （package.json 的 check），本机也按同一顺序跑。
+    expect(bundle, 'lib/client.js 不存在 —— 先跑 pnpm build').toBeDefined()
+    expect(bundle).not.toContain(REMOVED_BY_HOST)
+    // 自检：产物里必须真的有 CSS 锚点语法，否则说明这条扫描读的不是本插件的产物。
+    expect(bundle).toContain('position-anchor')
+  })
+
+  it('源码不再 import 宿主已删的符号', () => {
+    expect(source).not.toContain(REMOVED_BY_HOST)
+    expect(source).not.toContain('AnchoredPositionOptions')
+    // 仍在用的那一个是活的（宿主 rc.2 照样导出它）—— 别把整条 import 删掉。
+    expect(source).toContain('useDismissOnOutsidePointer')
+  })
+
+  it('`src/client/` 里一个文件都不出现那个名字（注释也算）', () => {
+    /*
+     * 比上面那条更宽，因为「只有这一个文件」是靠不住的：浏览器半体的任何文件都可能
+     * 重新 import 它，而**注释会原样进产物**。名字写在这里（测试文件不进产物），
+     * `src/` 里只用「宿主已删的那个 hook」来指代。
+     */
+    const offenders: string[] = []
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(new URL(`../${dir}`, import.meta.url), {
+        withFileTypes: true,
+      })) {
+        const path = `${dir}/${entry.name}`
+        if (entry.isDirectory()) {
+          walk(path)
+          continue
+        }
+        if (!/\.(ts|tsx|css)$/.test(entry.name)) continue
+        if (read(path).includes(REMOVED_BY_HOST)) offenders.push(path)
+      }
+    }
+    walk('src/client')
+    expect(offenders, 'src/client 里出现了宿主已删的符号名（注释同样算）').toEqual([])
+  })
+
+  it('触发器带 anchor-name，面板用同一个名字做 position-anchor', () => {
+    // 名字只在 TSX 里出现一次（常量），CSS 两侧引用同一个自定义属性；
+    // 任一处理解错都会**静默**：面板落到视口左上角，而不是触发器上方。
+    const anchorProperty = /const ANCHOR_PROPERTY = '(--[\w-]+)'/.exec(source)?.[1]
+    expect(anchorProperty, 'probe-control.tsx 里读不出 ANCHOR_PROPERTY').toBeTruthy()
+
+    const trigger = rule(stylesheet, '.trigger')
+    expect(trigger, '.trigger 没声明 anchor-name，面板就没有锚点').toContain(
+      `anchor-name: var(${anchorProperty})`,
+    )
+
+    const panel = rule(stylesheet, '.panel')
+    expect(panel, '.panel 没声明 position-anchor').toContain(
+      `position-anchor: var(${anchorProperty})`,
+    )
+    // 位置与边距：8px 间隙、12px 视口边距（与改动前那份 hook 的入参一致）。
+    expect(panel).toContain('calc(anchor(top) + 8px)')
+    expect(panel).toContain('top: max(12px, var(--dsh-frame-overlay-top, 12px))')
+    // 尺寸上限沿用改前的两条。
+    expect(panel).toContain('min-width: min(280px, calc(100vw - 24px))')
+    expect(panel).toContain('max-width: min(360px, calc(100vw - 24px))')
+    // 对齐用 safe：空间不够时退回起始边，而不是把内容推到视口外。
+    expect(panel).toContain('align-self: safe end')
+  })
+
+  it('@position-try 兜底名真的被声明（否则靠右的控件会把面板推出视口）', () => {
+    const panel = rule(stylesheet, '.panel')
+    const fallbacks = /position-try-fallbacks:\s*([^;]+);/.exec(panel)?.[1] ?? ''
+    // 自检：确实声明了兜底。
+    expect(fallbacks.trim(), '没声明 position-try-fallbacks').not.toBe('')
+    for (const name of fallbacks
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((e) => e !== '')) {
+      expect(stylesheet, `${name} 没有对应的 @position-try 规则，兜底是死代码`).toContain(
+        `@position-try ${name} {`,
+      )
+    }
+  })
+
+  it('上面两条判据有牙齿（反向控制）', () => {
+    // ① 产物扫描：一段仍 import 旧 hook 的代码必须命中。
+    const stale = 'const position = useAnchoredPosition({ open, anchorRef, panelRef })'
+    expect(stale.includes(REMOVED_BY_HOST)).toBe(true)
+    expect('const position = useAnchorPlacement({})'.includes(REMOVED_BY_HOST)).toBe(false)
+    // ② 锚点一致性：换个属性名再看，CSS 侧就对不上了。
+    const misnamed = stylesheet.replaceAll(
+      'var(--dsh-workbuddy-probe-anchor)',
+      'var(--something-else)',
+    )
+    expect(misnamed, '变异没落地').not.toBe(stylesheet)
+    expect(rule(misnamed, '.trigger')).not.toContain(
+      `anchor-name: var(${/const ANCHOR_PROPERTY = '(--[\w-]+)'/.exec(source)?.[1] ?? ''})`,
+    )
+  })
+})
+
+/**
  * 插件页的样式纪律。
  *
  * 这一页长在宿主的 Plugins 页里，所以它的字号、间距、圆角、焦点环都应当是**宿主的**，
@@ -461,6 +616,81 @@ describe('发布流程', () => {
     expect(detector('run: npm version patch --no-git-tag-version')).toBe(true)
     expect(detector('run: npm publish')).toBe(false)
   })
+
+  /**
+   * 发布链的**行为底线**（跨仓一致）：手动与 tag 两个入口、正文读 Drafter 草稿、发完删草稿、OIDC 发包。
+   *
+   * 为什么要钉成断言而不是留在散文里：这四条漏掉时**都不报错** ——
+   * tag 触发那条判据没带事件守卫，红的是每一次 tag 发布而不是某次改动；
+   * 草稿没删，下一版读到的是上一批正文，而草稿看上去「有内容」；
+   * 草稿读不到而没发 warning，则「发版成功但正文走了回落」与「一切正常」长得一模一样。
+   * 散文留不住这种，判据留得住。
+   */
+  it('四条行为底线都在（入口 / 读草稿 / 删草稿 / OIDC）', () => {
+    if (!workflows.includes('release.yml')) return
+    const release = read('.github/workflows/release.yml')
+
+    // ① 两个入口：手动 dispatch 与 tag 推送。
+    expect(release, '没有手动触发入口').toMatch(/workflow_dispatch:/)
+    expect(release, '没有 tag 触发入口').toMatch(/tags:\s*\n\s*-\s*'v\[0-9\]\*'/)
+
+    // ② 正文读草稿，且**读不到时必须发 warning**（区分「读不到」与「读到但为空」）。
+    expect(release, '没有读 Release Drafter 草稿的步骤').toContain('gh release view next')
+    expect(release, '草稿读不到时没有 warning —— 那就成了静默回落').toMatch(
+      /warning::读不到 Release Drafter 草稿/,
+    )
+    expect(release, '正文没有走草稿那一路').toContain('--notes-file')
+
+    // ③ 发完删草稿。
+    expect(release, '没有删除草稿的步骤').toContain('gh release delete')
+    // 删的**必须**只删草稿：--cleanup-tag 默认连带删 tag，这里显式关掉。
+    expect(release, '删草稿时没有关掉 --cleanup-tag，会连带删掉 tag').toContain(
+      '--cleanup-tag=false',
+    )
+
+    // ④ OIDC：全程不传 token。
+    expect(release, '没有 id-token: write，OIDC 换不出凭据').toMatch(/id-token:\s*write/)
+    expect(release, '出现了 token 传递，底线要求全程不传 token').not.toMatch(
+      /NODE_AUTH_TOKEN|NPM_TOKEN/,
+    )
+  })
+
+  it('tag 触发的两道闸都在（缺一条时每次 tag 发布都红，且红的原因不明显）', () => {
+    if (!workflows.includes('release.yml')) return
+    const release = read('.github/workflows/release.yml')
+
+    // ① 守卫的基线要**排除正在发的那个 tag**。少了它，tag 触发时 `describe` 解析出它自己，
+    //    `<tag>..HEAD` 恒空，一次完全正常的发布被判成「没有可发布的内容」（2026-09-26 实踩）。
+    expect(release, '守卫基线没有排除正在发的 tag').toMatch(
+      /--exclude=\$\{\{\s*github\.ref_name\s*\}\}/,
+    )
+
+    // ② 「只接受 main」那道判定要带事件守卫。少了它，tag 触发时 github.ref 是 refs/tags/...，
+    //    每一次 tag 发布都红。
+    expect(release, '「只接受 main」的判定没有事件守卫').toMatch(
+      /github\.event_name\s*==\s*'workflow_dispatch'\s*&&\s*github\.ref\s*!=\s*'refs\/heads\/main'/,
+    )
+  })
+
+  it('上面那两条判据有牙齿（拿缺了这两样的写法比对，必须不满足）', () => {
+    // 反向控制一：没有 --exclude 的守卫。
+    const noExclude =
+      '      - name: Guard against release noise\n' +
+      '        run: |\n' +
+      "          base=$(git describe --tags --abbrev=0 --match 'v[0-9]*')\n"
+    expect(noExclude).not.toMatch(/--exclude=\$\{\{\s*github\.ref_name\s*\}\}/)
+
+    // 反向控制二：没有事件守卫的 main 判定。
+    const noEventGuard = "        if: github.ref != 'refs/heads/main'\n"
+    expect(noEventGuard).not.toMatch(
+      /github\.event_name\s*==\s*'workflow_dispatch'\s*&&\s*github\.ref\s*!=\s*'refs\/heads\/main'/,
+    )
+    // 而真文件里的那行必须满足 —— 判据不是「永远为真」。
+    const release = read('.github/workflows/release.yml')
+    expect(release).toMatch(
+      /github\.event_name\s*==\s*'workflow_dispatch'\s*&&\s*github\.ref\s*!=\s*'refs\/heads\/main'/,
+    )
+  })
 })
 
 /**
@@ -485,8 +715,12 @@ interface HostVersionMention {
   line: string
 }
 
-/** 宿主下限：唯一真源是 `package.json`，所以这里读它，不写死。 */
-const HOST_FLOOR = String(pkg.engines.dsh ?? '').replace(/^>=\s*/, '')
+/** 宿主下限：唯一真源是 `package.json`，所以这里读它，不写死。并集（`||`）取第一族，运算符 `>=` / `^` / `~` 一律剥掉。 */
+const HOST_FLOOR =
+  String(pkg.engines.dsh ?? '')
+    .split('||')[0]
+    ?.trim()
+    .replace(/^(?:>=|\^|~)\s*/, '') ?? ''
 /** 文档通常只写下限的数值段（`0.1.7`），清单里却带预发布段（`0.1.7-rc.2`）。 */
 const HOST_VERSION = new RegExp(`${HOST_FLOOR.replace(/-.*$/, '').replace(/\./g, '\\.')}(?![\\d.])`)
 /** 点名宿主。大小写敏感：小写 `dsh` 出现在命令与包名里，不是主语。 */
@@ -586,4 +820,245 @@ describe('文档不抄实测值', () => {
     // 自检用的谓词必须看得到「宿主 + 下限值」，哪怕那段已经带了出处。
     expect(mentionsHostVersion('本仓只支持 DSH 0.1.7；下限见 package.json。')).toBe(true)
   })
+})
+
+/**
+ * 红线 6：门面图**不住在包里**，README 用**相对路径**引用它们。
+ *
+ * 两件独立的事合成一条判据（缺一面就是另一种坏法）：
+ *
+ * **① 体积**：索引每小时从 npm 抓每个插件包，只为读包里的 `locale/` 与图标。只给 README 看的
+ * 门面图若跟着包发出去，安装者就要为它们付流量，索引那一轮构建也得把它们下下来。
+ * 本仓 `assets/` 本来就不在 `files` 里，这一面是**断言现状** —— 防止哪天有人把 `assets`
+ * 加进 `files`（一旦加上，七张截图会静默进包，没有别的守卫会发现）。
+ *
+ * **② 写法**：README 一律用**相对路径**。npm 会把 README 的相对图片路径解析到仓库的 raw 文件
+ * （维护者 2026-10-20 在 npm 页面上实地确认；同一事实在 `dsh-zhihu-search/assets/README.md`
+ * 早有记录），所以「不进包 + 相对引用」成立且统一 —— 四个插件仓都这么写。
+ * 绝对 URL 是**例外形态**：它把 owner/repo/分支硬编码进散文，仓改名或转移就静默破图，
+ * 旧版本页面还会跟着 `main` 漂。只有「图确实在别的仓」时才该用，本仓没有这种图。
+ *
+ * 四面：
+ *   1. 两份门面里的图都是**相对路径**，且没有 `raw.githubusercontent.com` 形态；
+ *   2. 相对路径指向的文件**在仓里存在**（写错或删了文件没有任何报错，图静默不显示）；
+ *   3. `assets/` 下的门面图**不被 `files` 覆盖**；
+ *   4. 反向面：**代码有没有按包内路径引用 `assets/`** —— 本仓没有运行期资产，见该面的说明。
+ */
+describe('红线 6：门面图不进包，README 用相对路径引用', () => {
+  /** 门面双件。 */
+  const FACADE = ['README.md', 'README_en.md']
+
+  /** 只有 `assets/` 下的图是「只给 README 看」的；`icon.svg` 随包，不在本判据的对象里。 */
+  const README_ONLY = /^assets\//
+
+  /** 读出某份门面里所有 `<img src>` 及其行号。 */
+  function imageRefs(file: string): { src: string; line: number }[] {
+    const out: { src: string; line: number }[] = []
+    read(file)
+      .split('\n')
+      .forEach((line, index) => {
+        for (const m of line.matchAll(/<img\s+src="([^"]+)"/g)) {
+          out.push({ src: m[1] ?? '', line: index + 1 })
+        }
+      })
+    return out
+  }
+
+  /** 某条 `files` 正向条目能不能覆盖目标（只认本仓用到的形态：裸目录、显式路径、`**`）。 */
+  function covers(entry: string, target: string): boolean {
+    if (entry.startsWith('!')) return false
+    const clean = entry.replace(/^\.\//, '').replace(/\/+$/, '')
+    if (clean === '') return false
+    if (clean === target) return true
+    if (clean.endsWith('/**')) return target.startsWith(clean.slice(0, -3) + '/')
+    return target.startsWith(clean + '/')
+  }
+
+  /** 某条取反条目能不能命中目标（同上，只认本仓用到的形态）。 */
+  function negatedEntry(entry: string, target: string): boolean {
+    const pattern = entry.slice(1).replace(/^\.\//, '')
+    if (pattern === '') return false
+    if (pattern.endsWith('/**')) return target.startsWith(pattern.slice(0, -3) + '/')
+    const clean = pattern.replace(/\/+$/, '')
+    return target === clean || target.startsWith(clean + '/')
+  }
+
+  /** 这个路径会不会真的进包：被某条正向条目覆盖、且没被任何取反条目命中。 */
+  function shipped(target: string): boolean {
+    return (
+      pkg.files.filter((e) => !e.startsWith('!')).some((e) => covers(e, target)) &&
+      !pkg.files.filter((e) => e.startsWith('!')).some((e) => negatedEntry(e, target))
+    )
+  }
+
+  /**
+   * 判据本体：给定一份门面正文与一个「是否进包」的判定，返回违规描述。
+   *
+   * 抽成函数是为了**否证能真的跑起来**（把变异后的文本喂回来），而不是只断言「现在通过」。
+   *
+   * @param readme - 门面文件名，只用于报错文案。
+   * @param body - 门面正文。
+   * @param isShipped - 路径是否进包；注入是为了变异时能换掉判定而不动磁盘。
+   * @returns 违规描述；空数组表示通过。
+   */
+  function facadeImageOffenders(
+    readme: string,
+    body: string,
+    isShipped: (target: string) => boolean,
+  ): string[] {
+    const offenders: string[] = []
+    body.split('\n').forEach((line, index) => {
+      for (const m of line.matchAll(/<img\s+src="([^"]+)"/g)) {
+        const src = m[1] ?? ''
+        const where = `${readme}:${index + 1}`
+        // 面 1：绝对 raw 形态一律不算通过，哪怕目标当前可取（见上方「② 写法」）。
+        if (/raw\.githubusercontent\.com/.test(src)) {
+          offenders.push(`${where} 用绝对 raw URL 引用图（家族统一用相对路径）：${src}`)
+          continue
+        }
+        // 徽章类外链不在本判据范围内。
+        if (/^https?:\/\//.test(src)) continue
+        // 面 2：相对引用必须真的指到仓里的文件。
+        if (!existsSync(new URL(`../${src}`, import.meta.url))) {
+          offenders.push(`${where} 相对引用的文件在仓里不存在：${src}`)
+        }
+        // 面 3：只给 README 看的图不许进包。
+        if (README_ONLY.test(src) && isShipped(src)) {
+          offenders.push(`${where} 门面图跟着包发出去了（应留在仓里）：${src}`)
+        }
+      }
+    })
+    return offenders
+  }
+
+  it('两份门面的图都是相对路径，且没有绝对 raw 形态', () => {
+    for (const readme of FACADE) {
+      const offenders = facadeImageOffenders(readme, read(readme), shipped)
+      expect(offenders, offenders.join('\n')).toEqual([])
+    }
+  })
+
+  it('扫描器确实看到了图（否则上面那条是假绿）', () => {
+    const total = FACADE.reduce((n, file) => n + imageRefs(file).length, 0)
+    expect(total, '两份门面里一张 <img> 都没扫到 —— 扫描器坏了').toBeGreaterThan(4)
+    const readmeOnly = FACADE.flatMap(imageRefs).filter((ref) => README_ONLY.test(ref.src))
+    expect(readmeOnly.length, '`assets/` 门面图一张都没扫到 —— 正则或路径规则坏了').toBeGreaterThan(
+      4,
+    )
+  })
+
+  it('这些门面图确实不在包里（`files` 里没有 `assets`）', () => {
+    const targets = FACADE.flatMap(imageRefs)
+      .map((ref) => ref.src)
+      .filter((src) => README_ONLY.test(src))
+    expect(targets.length, '一张 `assets/` 门面图都没取到').toBeGreaterThan(4)
+    // 这一面在本仓是**断言现状**：`files` 本来就不含 `assets`。
+    // 若哪天有人把它加进去，这条与上面那条会一起红 —— 那正是要的效果。
+    for (const target of targets) expect(shipped(target), `${target} 竟然进包了`).toBe(false)
+  })
+
+  it('面 4 不适用：本仓 `assets/` 里没有运行期资产（代码不按包内路径找它）', () => {
+    // `dsh-plugin-debugging` 的 `assets/` 含 `launcher.js` / `*.vbs` / `stop-window.ps1` 等
+    // 运行期资产，那一面在那里断言「必须仍在包里」。**本仓没有这类文件**（`assets/` 全是
+    // 为 README 与截图说明服务的图），所以这一面没有对象 —— 但**不静默删掉**：
+    // 这里反过来断言「代码里一条对 `assets/` 的包内路径引用都没有」。
+    // 将来真加了运行期资产，这条会红，来把它改写成「这些路径必须仍在包里」的那一面。
+    const codeRefs: string[] = []
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(new URL(`../${dir === '' ? '.' : dir}`, import.meta.url), {
+        withFileTypes: true,
+      })) {
+        const path = dir === '' ? entry.name : `${dir}/${entry.name}`
+        if (entry.isDirectory()) {
+          if (['node_modules', 'lib', '.git', 'docs', 'assets', 'tests'].includes(entry.name)) {
+            continue
+          }
+          walk(path)
+          continue
+        }
+        if (!/\.(ts|tsx|mts|js|mjs|cjs)$/.test(entry.name)) continue
+        if (read(path).includes('assets/')) codeRefs.push(path)
+      }
+    }
+    walk('src')
+    expect(
+      codeRefs,
+      '代码开始按包内路径引用 assets/ 了 —— 这一面不再是「不适用」，请改写成「必须仍在包里」',
+    ).toEqual([])
+  })
+
+  it('判据可被否证：改成绝对 URL / 塞进 files / 指到不存在的文件，都会红', () => {
+    const body = read('README.md')
+    expect(body, 'README.md 里没有相对引用的门面图 —— 变异的前提没了').toContain(
+      'src="assets/model-picker.png"',
+    )
+
+    // 变异 1：一张图改成绝对 raw URL。
+    const absolute = body.replace(
+      'src="assets/model-picker.png"',
+      'src="https://raw.githubusercontent.com/dsh-plugin-lab/dsh-workbuddy-bridge/main/assets/model-picker.png"',
+    )
+    expect(absolute, '变异没落地').not.toBe(body)
+    expect(facadeImageOffenders('README.md', absolute, shipped).length).toBeGreaterThan(0)
+
+    // 变异 2：把 `assets` 塞进 files —— 门面图会被算成随包。
+    expect(
+      facadeImageOffenders('README.md', body, (target) => target.startsWith('assets/')).length,
+    ).toBeGreaterThan(0)
+
+    // 变异 3：指到一个不存在的文件。
+    const missing = body.replace('src="assets/model-picker.png"', 'src="assets/not-there.png"')
+    expect(missing, '变异没落地').not.toBe(body)
+    expect(facadeImageOffenders('README.md', missing, shipped).length).toBeGreaterThan(0)
+  })
+})
+
+/**
+ * 判据来源：组织仓 `docs/criteria.md` 的
+ * 「**Four dead-code switches are a floor, not a preference**」（**Must agree** 档；
+ * 中文版同一行是「四个死代码开关是下限，不是偏好」）—— 那一行要求的执行体是
+ * 「各仓一条红线断言这四个都是 `true`」，组织仓的 `scripts/check-criteria.mjs` 再从外部读一遍。
+ * 姊妹仓 `dsh-ds-balance` / `dsh-zhihu-search` / `dsh-plugin-debugging` 各有同名断言，
+ * 本仓此前**没有** —— 所以这四个开关被删掉时，没有任何东西会红。
+ *
+ * 四个开关是「类型与死代码」这一档的守卫；**下限就是这四个**，仓在上限多开什么是它自己的事。
+ * `strict` 那一族**不在本条里**：它自成一节（判据里「TypeScript's strict switches」那一行）。
+ *
+ * 本仓的 `tsconfig.json` 与 `tsconfig.client.json` 是**两份各自独立的清单**
+ * （客户端那份不 `extends` 根的 —— 姊妹仓是 extends 的，所以那边一处生效、三个 project 全覆盖）。
+ * 两份都要断言：只守根的那份，客户端半边就仍然没人看着。
+ */
+describe('类型检查开关', () => {
+  /** 去掉块注释与行注释：`tsconfig.json` 里带着说明，直接 `JSON.parse` 会抛。 */
+  function stripComments(source: string): string {
+    return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+  }
+
+  /** 这条判据要守的四个开关（与姊妹仓逐字一致）。 */
+  const FLAGS = [
+    'noUnusedLocals',
+    'noUnusedParameters',
+    'noImplicitReturns',
+    'noFallthroughCasesInSwitch',
+  ] as const
+
+  /** 读一份 tsconfig 的 `compilerOptions`。 */
+  function compilerOptionsOf(file: string): Record<string, unknown> | undefined {
+    const parsed = JSON.parse(stripComments(read(file))) as {
+      compilerOptions?: Record<string, unknown>
+    }
+    return parsed.compilerOptions
+  }
+
+  for (const file of ['tsconfig.json', 'tsconfig.client.json'] as const) {
+    it(`${file} 里四个「通用 lint 那一档」的开关都在`, () => {
+      const compilerOptions = compilerOptionsOf(file)
+      // 自检：读不到 `compilerOptions` 时下面不能恒为真地通过 ——
+      // `undefined !== true` 会当场红（缺任何一个开关同理）。这里只把报错说得更清楚。
+      expect(compilerOptions, `${file} 里读不出 compilerOptions —— 判据没跑到`).toBeDefined()
+      for (const flag of FLAGS) {
+        expect(compilerOptions?.[flag], `${file}: ${flag}`).toBe(true)
+      }
+    })
+  }
 })

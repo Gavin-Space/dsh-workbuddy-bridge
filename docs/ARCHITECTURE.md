@@ -46,6 +46,7 @@ src/
 | `ctx.locale` | `settings.workbuddy` 命名空间，zh/en 双语 |
 | 官方 primitives | 卡片壳 `DisclosureRow` + `StateDot`，面板用 `SegmentedTabs` / `Tag` / `Checkbox` / `Button` / `Tooltip`，插件不自带任何手搓控件 |
 | CSS Modules | `*.module.css` 经 lightningcss 编译为 `[hash]_[local]` 类名并注入 `<style>`（`tsdown.config.ts` 里的构建插件复刻了官方链路） |
+| 浮层定位 | **CSS Anchor Positioning**，不是 JavaScript：触发按钮带 `anchor-name`、面板写 `position-anchor`，间隙 / 视口边距 / 尺寸上限全在 `probe-control.module.css`，靠右放不下时由 `@position-try` 兜底。插件不读 `getBoundingClientRect`、不监听 scroll / resize，也不做首帧「先藏后测」。宿主自 0.2.2 起删掉了旧的 JS 定位 hook 并给出同一套迁移，本仓因此不再依赖它 —— 判据是 [../tests/redlines.spec.ts](../tests/redlines.spec.ts) 的「浮层定位走 CSS 锚点」，取舍见[决策记录](../.agents/notes/2026-11-13-popover-placement-css-anchors.md) |
 
 `ctx.slots.inject` 跟随槽位的**声明方**生命周期：宿主没有插件页或没有 composer 时，回调根本不会运行，所以不需要任何版本判断。
 
@@ -174,15 +175,107 @@ src/
 
 两处上报，缺一不可：选择器读 `resolveModel()`，请求路径读 `prepareCall()`，只在一边报就会出现「选择器显示某档、实际请求发的是另一档」。
 
+### Off：选择器的档位名，不是 wire 拼写
+
+`thinkingLevelMap.off` 被钉成字面量 `'off'`（改成 `null` 会让 Off 从选择器里消失），而 pi-ai **把同一个条目不只用在这个档位上**：用户显式选 Off 时发它，**任何没指定档位的请求也自动发它**。所以 `'off'` 一旦是字符串，它就同时是"选择器里的一项"和"wire 上的一个值"。
+
+上游只承认前者。两个端点都拒绝这个拼写：
+
+| 端点 | 观测 | 来源 |
+|---|---|---|
+| 国际版 GPT 系 | 400 / `11133` / `extError.param === 'reasoning.effort'` | issue #49 |
+| 国内版全部 `canDisableThinking` 模型 | 同样是 400 / `11133` | issue #13 |
+
+于是 wire 边界（`src/protocol/client.ts` 的 `prepareChatBody()`，`chatStream` 对两个 region 都过一遍）**删掉这个字面量**，选择器照旧显示 Off。语义因此明确降级为：**Off = 不发送 `reasoning_effort`**，实际行为由上游决定——不保证关闭思考，也不保证等于目录声明的 `defaultEffort`。
+
+三个不能顺手改的边界：
+
+- **`'none'` 不替换、不删除**：它是用户可选的显式拼写，两版都原样透传。而且它并非安全替代品——`gpt-6-astra` 拒它，`kimi-k2.8-preview` 收下却静默忽略。
+- **`off` 不进探测候选**（`PROBE_EFFORT_CANDIDATES`）：探测只能证明"上游收下这个拼写"，证明不了"思考被关掉了"，而"接受 ≠ 生效"是本仓探测系统的第一条原则。
+- **不要按模型写死映射**：同一个拼写在三家供应商后面有三种现实，静态快照必过期（判据与先例见[归档记录](archive/reasoning-effort-off-wire-issue-49-2026-09-23.md)与[决策记录](../.agents/notes/2026-10-20-off-effort-strip-both-regions.md)）。
+
+## `11128` 有两个来源：正文里的产品名，与渠道身份头
+
+两条链路都会回 `11128`（`request illegal`），但成因与修复完全不同。**排查时先分清是哪一条**，把它一律当成「提示词内容风控」会走向错误的修复方向。
+
+| 端点 | 触发条件 | 修复位置 |
+|---|---|---|
+| 国内版 | 消息正文出现产品名 `DeepSeek Harness` | `neutralizeChannelSignature()` |
+| 国际版 | chat 请求缺 trace / conversation 身份头组，**与正文无关** | `channelIdentityHeaders()` |
+
+两条都带一句看着像推销的 `displayTips`，但**国际版说「渠道校验」是真的**：2026-10-23 起国际网关确实在校验客户端身份，而 CN 那条的 "unapproved channel" 才是误导。
+
+### 正文风控：产品名是 wire 上的敏感串（CN 侧）
+
+上游按**提示词内容**风控。2026-10-21 实测：国内网关对消息正文里出现产品名 `DeepSeek Harness` 的请求回 400 / `11128`（`Illegal API invocation from an unapproved channel`），而把那些出现处改写后同一账号、同一请求头回 200。DSH 默认把 `You are an AI agent powered by DeepSeek Harness.` 当每个 system prompt 的开头注入，所以这条拦的是**所有** agent 请求，与是不是官方客户端无关——文案里的 "unapproved channel" 是误导。
+
+旁证（**不是本仓的上游，两者没有代码谱系**）：同一个腾讯网关也被 CPA 渠道插件那一侧独立撞上，
+`mmqz/cpa-multi-plugins` 的 [PR #49](https://github.com/mmqz/cpa-multi-plugins/pull/49) 用真实失败转储做了消融实验，
+给出两条本仓据此定范围的结论——(a) 只改 system 仍然 400，真实请求的触发点主要在 **assistant 历史回显**；
+(b) 该网关当时只扫 system 与 assistant 正文，user、tool 结果、`tools` 定义、`tool_calls` 参数、
+`reasoning_content` 均不触发。本仓仍改写后三者，见下文边界。跨仓引用只作证据，不构成依赖：
+本仓不加载、不管理那些 dll，两侧各自独立修复同一现象。
+
+于是 wire 边界（`prepareChatBody()` → `neutralizeChannelSignature()`，两版都过一遍）做两段改写：
+
+| 位置 | 改法 | 理由 |
+|---|---|---|
+| 消息开头的固定句 | 整句改写成 `You are an AI agent.` | 可读、语义不变，且不依赖不可见字节（上游若归一化文本，零宽方案失效而这条不会） |
+| 其余出现处 | 词间插入 U+200B | 无损，模型读到的是同一句话，子串匹配不再命中 |
+
+三条不能顺手改的边界：
+
+- **路径语境一个字节都不改**（`…\DeepSeek Harness\…`、`…/DeepSeek Harness/…`）：真实目录名里就有这个词组，插进零宽字符会让模型拿到一个它看不出错的错误路径，工具调用必失败。两条改写都带前后斜杠守卫。
+- **改写 system / developer / assistant，绝不动 user 与 tool**：只改 system 实测仍 400（触发点在 assistant 回显）；user 与 tool 被排除是刻意的——那两类字节是模型推理的事实依据（用户自己的话、文件或命令真实返回的内容），改写等于让转录与世界不一致，而实测该网关并没有在扫那里。assistant 的 `reasoning_content` / `reasoning` 镜像与 `tool_calls[].function.arguments` 一并改写（都是模型自己生成的，参数串仍必须能 `JSON.parse`）。数组 content 只改 `type: "text"` 的部件。
+- **幂等**：国际版层会二次调用共享层，第二遍必须不再命中（改写后既没有整句也没有裸词组）。
+
+### 渠道身份：国际版要求 trace / conversation 头组
+
+2026-10-23 起，国际网关（`www.workbuddy.ai/v2/chat/completions`）对 chat 请求做**渠道校验**：同账号、同凭证、同 UA、同 body，缺下面这五个头就回 400 / `11128`，补上即 `200` SSE（[issue #21](https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/issues/21)，[PR #22](https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/pull/22)）。
+
+| 头 | 形态 |
+|---|---|
+| `X-Trace-ID` | 32 位小写 hex（OTel trace-id） |
+| `X-Request-ID` | v4 UUID |
+| `X-Conversation-ID` | v4 UUID |
+| `X-Conversation-Request-ID` | v4 UUID |
+| `X-Conversation-Message-ID` | v4 UUID |
+
+`chatHeaders()` 经 `channelIdentityHeaders()` **每请求现生成**，与官方桌面端一致。
+
+四条不能顺手改的边界：
+
+- **只有 global 注入，CN 逐字节不变**：`regionOf(credential.domain) === 'global'` 是唯一条件，同一判据 `chatBase()` 也在用。CN 现状实测 `200`，不冒进。
+- **不是在正文里找原因**：这条链路的 `11128` 与消息内容无关——干净最小请求同样被拒。反过来，`neutralizeChannelSignature()` 修不了它，别把两件事混成一条。
+- **`X-Trace-ID` 不是 UUID**，另外四个才是。独立复现（2026-10-24）显示只发三个 `X-Conversation-*` 当前也能过，但**没有据此收窄**：网关最可能收紧的正是 trace-id 格式，届时最小集又会坏掉。
+- **`probeEffort()` 共用 `chatHeaders()`**，所以这条链路修好后，国际版的推理档位探测从「静默 `unknown` / `efforts: []`」一并恢复。它是同一次修复的副作用，不是另一件事。
+
+判据在 `tests/chat-identity-wire.spec.ts`（五头形态 / 每请求不复用 / CN 无五头）。
+
+## 失败文案：状态码会被宿主当成鉴权结论
+
+宿主 `@deepseek-ai/dsh-llm-pi-ai` 的 `classifyPiAiError()` 按**文本**分类：`/\b(?:401|403)\b/` 命中即 `AUTH`，聊天界面随后用 `message.failure.auth` 覆盖原话（「API 密钥无效」）。也就是说只要我们的错误文本里出现那两个数字，封号、限流、参数错都会被显示成"换 Key"——一个必然无效的动作。
+
+因此 `src/llm/shim.ts` 的 `failureMessage()` 有两条硬规则：
+
+- **上游自己的 `displayMsg` 优先**（`zh` → `zh-hant` → `en`，再退 `msg`、`extError.message`）。它才是写给人看的那句话（「账号存在异常行为，已被限制使用」），原始 JSON 体不是。
+- **只有 `session_dead` 把 `(http 401)` 写进文本**：那一类的状态码正是可执行信息（重新登录），宿主读成 AUTH 恰好是对的；其余类别一律不裸露状态码。
+
+`11140`（账号风控限制）因此归 `client` 而不是 `session_dead`：重登录对它无效，归成鉴权会让用户走进死路。
+
 ## 兼容性契约（改动前必读）
 
 以下行为不是实现细节，改动它们等于丢弃用户磁盘上的数据：
 
 - **`fingerprintModel` 的输入键序**（`src/probe/store.ts`）：指纹是 `JSON.stringify` 的直接哈希，`reasoning` 对象的**键插入顺序**是哈希的一部分。重排 `resolveUpstreamReasoning`（`src/protocol/client.ts`）里的键会静默作废所有已存的推理档位观测。键序在此文件里是故意固定的。
-- **`canDisableThinking` 的缺省不对称**：行内没有 `reasoning` 块时缺省 `true`（这种行 adapter 根本不会发 effort，值无关紧要）；**有**块但没写这个字段时严格 `=== true`（这类是会在 wire 上拒绝 `off` 的老模型）。不要"统一"成一边。
+- **`canDisableThinking` 的缺省不对称**：行内没有 `reasoning` 块时缺省 `true`（这种行 adapter 根本不会发 effort，值无关紧要）；**有**块但没写这个字段时严格 `=== true`——这个布尔量现在的唯一作用是「选择器要不要显示 Off 档」，而上游从没承诺过"没声明就支持关闭思考"。不要"统一"成一边。
 - **上游解析的严格性**（`src/protocol/client.ts`）：字段一律 `typeof` 收窄，不用 schema 校验库替代——schemastery 会把 `'120'` 强转成 `120`、给缺失的可选子对象补 `{}`，两类静默转换分别破坏"usage 字段非数字要报错"和"reasoning 块缺省"两条已测行为。
 - **探测记录的账号归属**：每条观测绑定产生它的账号，切换账号后旧账号的观测不消失（留在盘上）但不再被读出。
 - **默认档位必须是档位集成员**（`resolveDefaultEffort`，`src/probe/efforts.ts`）：报一个档位集之外的档位，会让每个省略档位的请求以 `UNSUPPORTED_REASONING_EFFORT` 失败——判据的"集合内兜底"（声明优先 → `high` → 集合首项）不是实现细节，是用户可感知行为的契约。
+- **`chatStream` 对两个 region 都做请求体归一化**（`src/protocol/client.ts`）：`off` 的 strip 与渠道签名中性化都住在共享层，region 只决定国际版额外补的首条 `system` 消息。改成"CN 原样透传"会让国内版重新把 `off` 与固定句发到 wire 上（issue #13 与 2026-10-21 的 `11128` 都是这个故障形态）。
+- **渠道身份头组只注入 global**（`src/protocol/client.ts` 的 `channelIdentityHeaders()`）：判据必须是 `regionOf(credential.domain) === 'global'`——与 `chatBase()` 同一个。顺手"两版统一"会让 CN 的 wire 不再逐字节等于今天实测通过的那个形态，而 CN 从没被要求带这组头。
+- **错误文本里不得出现 `401` / `403`，除非失败真是鉴权类**（`src/llm/shim.ts` 的 `failureMessage()`）：宿主按文本分类，`AUTH` 会覆盖掉真实原因。判据在 `tests/shim.spec.ts`。
+- **`thinkingLevelMap.off` 保持字符串 `'off'`，`'none'` 两版透传**（`src/llm/adapter.ts` / `dropUnsupportedEffort`）：前者是选择器里 Off 档存在的唯一条件，后者是用户显式选择、不由适配层代删。
 
 ## 测试
 

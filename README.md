@@ -9,8 +9,18 @@
   <p><em>WorkBuddy desktop models in DeepSeek Harness</em></p>
 
   <p>
-    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/DeepSeek%20Harness-Plugin-4176E6?style=flat" alt="DeepSeek Harness Plugin"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT 许可证"></a>
+    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat&logo=deepseek&logoColor=white" alt="由 dsh 驱动"></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/actions/workflows/ci.yml"><img src="https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://www.npmjs.com/package/dsh-workbuddy-bridge"><img src="https://img.shields.io/npm/v/dsh-workbuddy-bridge?style=flat" alt="npm"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat" alt="MIT 许可证"></a>
+    <a href="https://www.npmjs.com/package/dsh-workbuddy-bridge"><img src="https://img.shields.io/badge/SLSA-Build%20L2-green?logo=slsa&style=flat" alt="SLSA Build L2"></a>
+  </p>
+
+  <p>
+    各版本改动 → <a href="https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge/releases">Releases</a>（与 npm 版本一一对应）
   </p>
 
   <p>
@@ -22,26 +32,34 @@
 
 ## 这是衍生版
 
-本仓是 [zlZayn/dsh-workbuddy-bridge](https://github.com/zlZayn/dsh-workbuddy-bridge) **v0.4.0** 的修改版，
-修掉国际版（WorkBuddy AI）在当前服务端下无法发消息的问题。原作者版权与 MIT 许可完整保留，
-见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+本仓是 [zlZayn/dsh-workbuddy-bridge](https://github.com/zlZayn/dsh-workbuddy-bridge) **v0.5.8** 的修改版，
+原作者版权与 MIT 许可完整保留，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+上游 v0.5.8 已自带国际版渠道身份头修复（`X-Trace-ID` + 四个 `X-Conversation-*`），本仓在其之上再补三处：
 
-### 相比上游 v0.4.0 改了什么
-
-| 问题 | 上游表现 | 本版 |
+| 问题 | 上游 v0.5.8 表现 | 本版 |
 |---|---|---|
-| 国际版发消息被拒 | `400 / 11128 request illegal`，提示「这次调用没通过渠道校验」 | 补齐官方客户端的会话身份头，正常对话 |
-| 国际版版本号解析 | Windows 上读不到，回落成内置的 `5.5.2` | 从 `install-manifest.json` 读真实版本（如 `5.8.4`） |
-| 国际版凭据解密 | 要求手动设 `WORKBUDDY_ELECTRON_BIN` | 自动发现国际版自己的 `WorkBuddyAI.exe`，无需环境变量 |
+| 国际版版本号解析 | Windows 上读不到，目录请求 UA 回落成内置的 `5.5.2` | 从 `install-manifest.json` 读真实版本（如 `5.8.4`） |
+| 国际版凭据解密 | 只认 `WorkBuddy.exe`，国际版要么找不到二进制、要么用错产品的密钥 | 自动发现国际版自己的 `WorkBuddyAI.exe`（`windows-workbuddy-ai` 策略），无需 `WORKBUDDY_ELECTRON_BIN` |
+| 模型目录过期 | live 目录拉取成功后永不刷新，定价/促销变化（如 hy4 转收费）要重启才生效 | `CATALOG_TTL_SWEEPS = 180`，超时自动重拉 |
 
-三处改动都在 host 半边（`src/protocol/`、`src/credential/`），**国内版请求一字节未动**，
-国内版回归测试通过。细节见各文件头部注释，尤其是
-[`src/protocol/international-identity.ts`](src/protocol/international-identity.ts)。
+三处改动都在 host 半边（`src/index.ts`、`src/protocol/app-version.ts`、`src/credential/`），
+**国内版请求一字节未动**。细节见 [NOTICE](NOTICE)。
+
+### 从 GitHub 直接安装
+
+本仓**提交了构建产物 `lib/`**，因此不需要先构建：
+
+```sh
+dsh plugin --profile web add github:Gavin-Space/dsh-workbuddy-bridge
+dsh web
+```
+
+Desktop 与 TUI 把 `--profile web` 换成 `desktop` / `dsh-tui`。
 
 ### 上游文档仍然适用
 
-下面的能力说明、插件页用法、推理档位设计等均未改动，可直接沿用。惟 npm 徽章、
-CI 徽章与 Releases 链接指向上游仓，本仓不发布 npm 包。
+下面的能力说明、插件页用法、推理档位设计等均未改动，可直接沿用。惟 npm / CI / Releases
+链接指向上游仓，本仓不发布 npm 包。
 
 ---
 
@@ -55,7 +73,7 @@ CI 徽章与 Releases 链接指向上游仓，本仓不发布 npm 包。
 <p align="center">
   <img src="assets/model-picker.png" alt="WorkBuddy 模型出现在 DSH 模型选择器中" width="300">
   <br>
-  <em>国内版在模型选择器中自成一组，模型名后直接跟积分倍率与促销徽章；装国际版则出现「WorkBuddy AI」组。</em>
+  <em>中文界面截图：国内版在模型选择器中自成一组，模型名后直接跟积分倍率与促销徽章；装国际版则出现「WorkBuddy AI」组。</em>
 </p>
 
 ## 能力
@@ -63,9 +81,10 @@ CI 徽章与 Releases 链接指向上游仓，本仓不发布 npm 包。
 - **开箱即用** —— 装完启用，模型分组自己出现。
 - **两版隔离** —— 国内版与国际版各自分组，模型、账号、积分互不混用，只跟随各自 App 的登录状态。
 - **推理档位** —— 上游声明了档位的模型直接可选；没声明的可在插件页**手动检测**。
-- **推理档位** —— 上游声明了档位的模型直接可选；没声明的可在插件页**手动检测**。
   灯泡表示能切档位；上游已声明的模型也亮着，只是不需要检测。
   能切档位的模型会带一个**默认档位**（上游声明了就按声明，否则取 `high`），因此选择器里不再出现「Default」这一项。
+  档位里的 **Off 表示「不发送档位参数」**：两个接口都不接受这个字面量，所以插件不会把它发出去；
+  实际是否关闭思考由上游决定，插件不做保证。
 - **积分可见** —— 每条回复下方显示本次消耗，模型选择器旁常驻剩余积分。拿不到数字时不显示。
 - **模型显隐** —— 卡片「模型」标签里勾选哪些模型出现在选择器里，按登录账号分别保存。
 - **图片输入** —— 多数模型可直接粘贴或拖入图片；纯文字模型会明确说明。
@@ -74,40 +93,37 @@ CI 徽章与 Releases 链接指向上游仓，本仓不发布 npm 包。
 <p align="center">
   <img src="assets/composer-row.png" alt="输入区那一行：币图标与余额、推理档位灯泡、模型名，从左到右一行" width="560">
   <br>
-  <em>对话窗口里每天看到的样子：币图标与余额、推理档位灯泡，再往右是模型名——都排在同一行。</em>
+  <em>中文界面截图：对话窗口里每天看到的样子：币图标与余额、推理档位灯泡，再往右是模型名——都排在同一行。</em>
 </p>
 
 <p align="center">
   <img src="assets/plugin-page.png" alt="插件详情页：配置表单与两张状态卡片" width="480">
   <br>
-  <em>插件页：上面是配置表单，下面两张卡片各跟随自己 App 的登录状态。</em>
+  <em>中文界面截图：插件页：上面是配置表单，下面两张卡片各跟随自己 App 的登录状态。</em>
 </p>
 
 ## 安装
 
 前置只有一条：已安装并登录 **WorkBuddy 桌面 App**（国际版为 WorkBuddy AI App）—— 插件复用 App 的登录状态。
 
-本仓**提交了构建产物 `lib/`**，因此从 GitHub 直接安装即可，不需要先构建：
-
 ```sh
-dsh plugin --profile web add github:<你的账号>/dsh-workbuddy-bridge
+dsh plugin --profile web add dsh-workbuddy-bridge
 dsh web
 ```
 
 Desktop 与 TUI 把 `--profile web` 换成 `desktop` / `dsh-tui`（TUI 需较新版本的终端插件
 `@deepseek-harness-tui/dsh-tui`，版本要求见其文档）。
 
-从源码安装（改过 `src/` 之后）：
+也可以从源码安装：
 
 ```sh
-git clone https://github.com/<你的账号>/dsh-workbuddy-bridge.git
+git clone https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge.git
 cd dsh-workbuddy-bridge
-pnpm install
-pnpm build            # 重建 lib/，改完源码必须跑，并把 lib/ 一并提交
+pnpm install && pnpm build
 dsh plugin --profile web add "$PWD"
 ```
 
-⚠️ 按路径挂载时依赖要由仓库自己装好（见[本地开发装法](docs/PUBLISHING.md)），
+⚠️ 上面那步 `pnpm install` 不能省：按路径挂载时依赖要由仓库自己装好（见[本地开发装法](docs/PUBLISHING.md)），
 漏装则插件显示「未运行」（`ERR_MODULE_NOT_FOUND`）。
 
 ## 插件页
@@ -120,14 +136,14 @@ dsh plugin --profile web add "$PWD"
 <p align="center">
   <img src="assets/models-tab.png" alt="模型标签：显隐、窗口、倍率" width="480">
   <br>
-  <em>「模型」标签：勾选哪些模型出现在选择器里，同时看窗口与倍率。</em>
+  <em>中文界面截图：「模型」标签：勾选哪些模型出现在选择器里，同时看窗口与倍率。</em>
 </p>
 
 <p align="center">
   <img src="assets/detection-tab.png" alt="检测标签：每个推理模型一行" width="300">
   <img src="assets/credits-tab.png" alt="积分标签：总余额与各套餐余量条" width="300">
   <br>
-  <em>左「检测」：每个推理模型一行，点按钮确认它接受哪些推理档位；右「积分」：总余额，下面是各套餐的余量条。</em>
+  <em>中文界面截图：左「检测」：每个推理模型一行，点按钮确认它接受哪些推理档位；右「积分」：总余额，下面是各套餐的余量条。</em>
 </p>
 
 ## 为什么是手动检测
@@ -140,7 +156,7 @@ WorkBuddy 接口不保证档位信息可靠——有的模型**接受** `reasoni
 <p align="center">
   <img src="assets/reasoning-levels-declared.png" alt="推理档位控件：上游已声明档位、检测按钮禁用" width="300">
   <br>
-  <em>已声明档位的模型：灯泡点亮、档位直接可选，检测按钮禁用。</em>
+  <em>中文界面截图：已声明档位的模型：灯泡点亮、档位直接可选，检测按钮禁用。</em>
 </p>
 
 ## 兼容与限制
@@ -168,4 +184,4 @@ WorkBuddy 接口不保证档位信息可靠——有的模型**接受** `reasoni
 
 ## 贡献
 
-流程与本地钩子 → [CONTRIBUTING.md](CONTRIBUTING.md)。缺陷与需求走仓库 Issues。
+缺陷与需求走仓库 Issues。

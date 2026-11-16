@@ -17,9 +17,9 @@ import { regionOf } from '../protocol/client.ts'
 import {
   WorkBuddyAtRestKeyProvider,
   WorkBuddyElectronPathError,
+  aiAppDiscovery,
   classifyDesktopAuthDocument,
   cnAppDiscovery,
-  aiAppDiscovery,
   keyIdsOf,
   openAuthField,
   reasonCodeOf,
@@ -377,15 +377,15 @@ function isENOENT(error: unknown): boolean {
  *
  * Why the difference is deliberate:
  *
- * - CN may look for its app on every platform with a verified layout: its
- *   install is known to hold the key its envelopes name.
- * - Global runs {@link aiAppDiscovery}, which today resolves the international
- *   app's own Windows root and launcher name (`WorkBuddyAI.exe`) and stays at
- *   `'none'` elsewhere. What must never happen is a Global unlock silently
- *   executing the *CN* app's Electron — the two products seal their credentials
- *   with different at-rest keys, so the wrong helper fails to open the
- *   envelope (or, worse, opens it against the wrong product's state). An
- *   explicit `WORKBUDDY_ELECTRON_BIN` still overrides both.
+ * - The CN WorkBuddy install holds the key its envelopes name, and its
+ *   macOS/Windows layout is known, so CN may look for the app.
+ * - The Global (WorkBuddy AI) install ships its own launcher
+ *   (`WorkBuddyAI.exe`, verified live on Windows 5.8.4) and its own at-rest
+ *   key, so it gets its own strategy: `aiAppDiscovery()` on Windows, `none`
+ *   elsewhere (no verified international bundle layout to search there). A
+ *   Global unlock must not silently execute the *CN* app's Electron — the
+ *   CN binary's key does not open that product's envelopes. An explicit
+ *   `WORKBUDDY_ELECTRON_BIN` still works for Global.
  *
  * **No variant** means the CN product's own default file —
  * `defaultDesktopAuthCandidates()` is the `workbuddy-desktop.info` path, never the

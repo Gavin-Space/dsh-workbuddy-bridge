@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WorkBuddyCredentialStore } from '../src/credential/store.ts'
 import { WorkBuddyCatalog } from '../src/catalog/index.ts'
 import { createWorkBuddyShim, type WorkBuddyShim } from '../src/llm/shim.ts'
+import { WORKBUDDY_BRIDGE_VERSION } from '../src/version.ts'
 import type { WorkBuddyChatResult } from '../src/protocol/client.ts'
 
 const CLEANUP: (() => Promise<void>)[] = []
@@ -199,6 +200,174 @@ describe('WorkBuddy shim', () => {
     const body = (await response.json()) as { error: { type: string; message: string } }
     expect(body.error.type).toBe('hard_credit')
     expect(body.error.message).toContain('积分不足')
+  })
+
+  it('reports the upstream display message instead of the raw JSON body', async () => {
+    // Measured 2026-10-21: a restricted account answers 403 / 11140 with a
+    // human-readable `displayMsg`. The host would otherwise show the whole
+    // document, which says nothing the user can act on.
+    const harness = await startShim(() => ({
+      ok: false,
+      status: 403,
+      kind: 'client',
+      message: JSON.stringify({
+        code: 11140,
+        msg: 'request illegal',
+        requestId: 'f30f9a08',
+        displayMsg: {
+          en: 'Your account has been restricted',
+          zh: '账号存在异常行为，已被限制使用',
+        },
+        displayTips: { zh: '如需申诉请提交反馈' },
+      }),
+    }))
+    const response = await fetch(`${harness.shim.baseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        authorization: `Bearer ${harness.shim.token()}`,
+      },
+      body: JSON.stringify({ model: 'hy3', messages: [] }),
+    })
+    const body = (await response.json()) as { error: { type: string; message: string } }
+    expect(response.status).toBe(400)
+    expect(body.error.message).toContain('账号存在异常行为，已被限制使用')
+    expect(body.error.message).not.toContain('requestId')
+  })
+
+  it('keeps 401/403 out of the message unless the failure really is an auth one', async () => {
+    // `dsh-llm-pi-ai` classifies by matching the message text — any mention of
+    // 401/403 becomes AUTH, and the chat UI then replaces the real reason with
+    // "API key is invalid". A rejected prompt or a restricted account must not
+    // be reported that way, so the status stays out of the text.
+    for (const failure of [
+      { status: 403, kind: 'client' as const, message: 'request illegal' },
+      { status: 429, kind: 'soft_rate' as const, message: 'usage exceeds frequency limit' },
+      { status: 402, kind: 'hard_credit' as const, message: '积分不足' },
+    ]) {
+      const harness = await startShim(() => ({ ok: false, ...failure }))
+      const response = await fetch(`${harness.shim.baseUrl()}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          authorization: `Bearer ${harness.shim.token()}`,
+        },
+        body: JSON.stringify({ model: 'hy3', messages: [] }),
+      })
+      const body = (await response.json()) as { error: { message: string } }
+      expect(body.error.message).not.toMatch(/\b(?:401|403)\b/)
+    }
+  })
+
+  it('adds the actionable hint to a channel-gate refusal (issue #25)', async () => {
+    // The raw body of a content-filter refusal reads like a transient hiccup
+    // ("请重新发送"), which invites the retry that just reproduces it. The two
+    // actions that help — a new conversation, an updated plugin — are added,
+    // and the code stays hyphenated so an echo of this text cannot re-arm it.
+    const harness = await startShim(() => ({
+      ok: false,
+      status: 400,
+      kind: 'client',
+      message: JSON.stringify({
+        message: '请求被拦截，请重新发送',
+        type: 'client',
+        code: 'client',
+      }),
+    }))
+    const response = await fetch(`${harness.shim.baseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        authorization: `Bearer ${harness.shim.token()}`,
+      },
+      body: JSON.stringify({ model: 'hy3', messages: [] }),
+    })
+    const body = (await response.json()) as { error: { message: string } }
+    expect(body.error.message).toContain('请求被拦截')
+    expect(body.error.message).toContain('新开会话')
+    expect(body.error.message).toMatch(/\b11-128\b/)
+    expect(body.error.message).not.toMatch(/\b(?:401|403)\b/)
+    // The running version rides along (issue #30): the same symptom has two
+    // very different causes — an install older than the fix, and a residual
+    // trigger after it — and without the version the user cannot tell which one
+    // they are looking at, so the first thing they check is their account.
+    expect(body.error.message).toContain(WORKBUDDY_BRIDGE_VERSION)
+  })
+
+  it('says "pick another model" when the plan excludes the model (issue #24)', async () => {
+    // `11158` is not retryable and not fixable by topping up credit: only
+    // choosing another model helps, and the upstream copy
+    // ("Your account type does not support this model.") does not say so.
+    const harness = await startShim(() => ({
+      ok: false,
+      status: 400,
+      kind: 'client',
+      message: JSON.stringify({
+        code: 11158,
+        msg: 'model [gpt-6-luna] is not allowed for user type [personal_free_user]',
+        displayMsg: { en: 'Your account type does not support this model.' },
+      }),
+    }))
+    const response = await fetch(`${harness.shim.baseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        authorization: `Bearer ${harness.shim.token()}`,
+      },
+      body: JSON.stringify({ model: 'gpt-6-luna', messages: [] }),
+    })
+    const body = (await response.json()) as { error: { message: string } }
+    expect(body.error.message).toContain('Your account type does not support this model.')
+    expect(body.error.message).toContain('换用其他模型')
+    expect(body.error.message).toMatch(/\b11158\b/)
+    // No status digits, for the same reason as every other non-auth class.
+    expect(body.error.message).not.toMatch(/\b(?:401|403)\b/)
+    // Nor the channel-gate advice, which answers a different failure.
+    expect(body.error.message).not.toContain('新开会话')
+  })
+
+  it('recognises the gate by its copy when the body carries no code at all', async () => {
+    // Reproduced on a live CN run (2026-10-29): the refusal that reaches a user
+    // is `{"message":"请求被拦截，请重新发送","type":"client","code":"client"}` —
+    // the documented `11-128` is nowhere in it. A code-only detector silently
+    // skips the hint for exactly the symptom issue #25 reports.
+    const harness = await startShim(() => ({
+      ok: false,
+      status: 400,
+      kind: 'client',
+      message: '{"type":"client","code":"client","message":"请求被拦截，请重新发送"}',
+    }))
+    const response = await fetch(`${harness.shim.baseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        authorization: `Bearer ${harness.shim.token()}`,
+      },
+      body: JSON.stringify({ model: 'hy3', messages: [] }),
+    })
+    const body = (await response.json()) as { error: { message: string } }
+    expect(body.error.message).toContain('新开会话')
+    expect(body.error.message).toMatch(/\b11-128\b/)
+  })
+
+  it('keeps the status on a session_dead failure, where it is the actionable fact', async () => {
+    const harness = await startShim(() => ({
+      ok: false,
+      status: 401,
+      kind: 'session_dead',
+      message: 'Offline user session not found',
+    }))
+    const response = await fetch(`${harness.shim.baseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        authorization: `Bearer ${harness.shim.token()}`,
+      },
+      body: JSON.stringify({ model: 'hy3', messages: [] }),
+    })
+    expect(response.status).toBe(401)
+    const body = (await response.json()) as { error: { message: string } }
+    expect(body.error.message).toContain('http 401')
   })
 
   it('answers unknown routes with 404', async () => {

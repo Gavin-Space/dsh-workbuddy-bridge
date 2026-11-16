@@ -10,7 +10,9 @@
  * 界面上不报错。回落链与字段规则见 locale/AGENTS.md。
  *
  * 另一组是**声明面自洽**：`engines.dsh` 与全部 `@deepseek-ai/dsh-*` 声明的下限必须同形、不得低于
- * `engines.dsh` 的下限。两份声明自相矛盾时，使用者按我们给的区间装不出可用的宿主。
+ * `engines.dsh` 的下限。兼容性由 `engines.dsh` 单独决定（自 0.2.1-alpha.4 起，包声明了它之后
+ * peer 的 `dsh*` 区间不参与判定），所以这份比对守的是「同一件事别写两个值」，不证明任何版本
+ * 组合装得上 —— 「peer 与宿主版本不一致就装不出来」是 0.2.1-alpha.4 之前的旧规则。
  *
  * 退出码：0 = 全过 / 1 = 有未过 / 2 = 前置条件缺失（读不到 `package.json`）。
  */
@@ -218,9 +220,9 @@ if (pkg.icon !== undefined) {
 
 // 声明面自洽：`@deepseek-ai/dsh-*` 的下限不得低于 `engines.dsh` 的下限。
 //
-// 比的是**下限**，不是形状：本仓的 peer 目前写成 `^a || ^b` 的并集（历史遗留），
-// 而 engines 写成 `>=a`。两者形状不同这件事**登记在根 AGENTS.md 的待办里**，由维护者决定是否收成同形；
-// 这条断言只保证「不管写成哪种形状，能装出来的最低那一版都不低于 engines 的下限」——
+// 比的是**下限**，不是形状：本仓 `engines.dsh` 与全部 `@deepseek-ai/dsh-*` 声明现同形
+// （一族一 `^` 的并集），但形状由维护者定、可能变，所以这条断言只管下限 ——
+// 「不管写成哪种形状，能装出来的最低那一版都不低于 `engines.dsh` 的下限」，
 // 那才是使用者会踩到的东西。
 const floor = typeof pkg.engines?.dsh === 'string' ? pkg.engines.dsh.trim() : ''
 const floorVersion = lowerBoundOf(floor)
