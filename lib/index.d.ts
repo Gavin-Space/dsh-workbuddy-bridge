@@ -1147,7 +1147,7 @@ declare class WorkBuddyCredentialStore {
 type WorkBuddyModelInfo = WorkBuddyUpstreamModel;
 /**
  * Static CLI models observed on the CN endpoint (re-verified against the live
- * `/v3/config` document 2026-09-23, including the thinking-effort and billing
+ * `/v3/config` document 2026-11-19, including the thinking-effort and billing
  * metadata). The upstream refresh replaces this list at startup; it exists so
  * the provider registers with a usable catalog even while the first fetch is
  * in flight or offline.
@@ -1172,8 +1172,8 @@ type WorkBuddyModelInfo = WorkBuddyUpstreamModel;
  */
 declare const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[];
 /**
- * Static CLI models for the international endpoint, captured 2026-09-11 from
- * the App-form `/v3/config` document (the 20 ids of its `cli` agent, in order).
+ * Static CLI models for the international endpoint, captured 2026-11-19 from
+ * the App-form `/v3/config` document (the 26 ids of its `cli` agent, in order).
  *
  * Same purpose and same discipline as {@link FALLBACK_WORKBUDDY_MODELS}: it
  * covers the window before the first successful fetch and an offline start,

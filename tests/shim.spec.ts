@@ -112,11 +112,11 @@ describe('WorkBuddy shim', () => {
     expect(response.status).toBe(200)
     const body = (await response.json()) as { data: { id: string }[] }
     const ids = body.data.map((model) => model.id)
-    expect(ids).toContain('hy3')
+    expect(ids).toContain('hy4std')
     expect(ids).toContain('deepseek-v4-pro')
     // The fallback roster tracks the live `cli` agent's 16 models.
     expect(ids.length).toBe(16)
-    expect(ids).toContain('hy4-preview')
+    expect(ids).toContain('hy4flash-free')
     expect(ids).toContain('glm-5.3')
   })
 

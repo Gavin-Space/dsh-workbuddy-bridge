@@ -236,7 +236,7 @@ describe('catalog lifecycle', () => {
     })
     // The upstream roster replaced the built-in fallback entirely.
     expect((await ctx.llm.listModels('workbuddy')).map((model) => model.id)).not.toContain(
-      'minimax-m3',
+      'minimax-m3.1-flash',
     )
   })
 
@@ -266,7 +266,7 @@ describe('catalog lifecycle', () => {
     await vi.waitFor(async () => {
       expect((await ctx.llm.listModels('workbuddy')).length).toBeGreaterThan(0)
     })
-    expect((await ctx.llm.listModels('workbuddy')).map((model) => model.id)).toContain('minimax-m3')
+    expect((await ctx.llm.listModels('workbuddy')).map((model) => model.id)).toContain('minimax-m3.1-flash')
     // The fallback roster is served immediately, so the wait above can be satisfied
     // before the first fetch even starts: wait for the attempt itself before counting
     // it (2026-10-01: a slower runner reached this line with attempts === 0).
@@ -534,7 +534,7 @@ describe('catalog lifecycle', () => {
     expect(String(after.catalog.error)).toMatch(/503|upstream/i)
     const serving = (await ctx.llm.listModels('workbuddy')).map((model) => model.id)
     expect(serving).not.toContain('acct-a-model')
-    expect(serving).toContain('minimax-m3')
+    expect(serving).toContain('minimax-m3.1-flash')
 
     // Recovery: the same manual action once the upstream answers again.
     failCatalog = false
@@ -663,7 +663,7 @@ describe('identity changes during catalog loading', () => {
     await vi.waitFor(async () => {
       const ids = (await ctx.llm.listModels('workbuddy')).map((model) => model.id)
       expect(ids).not.toContain('account-a-model')
-      expect(ids).toContain('minimax-m3')
+      expect(ids).toContain('minimax-m3.1-flash')
     })
   }, 45_000)
 

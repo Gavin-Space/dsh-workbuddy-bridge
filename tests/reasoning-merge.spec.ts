@@ -133,10 +133,10 @@ describe('the default level the picker shows', () => {
     // offline case can pin, and both go through the same code path.
     expect(await defaultFor(ctx, 'glm-5.3-flash')).toBe('high')
     expect(await defaultFor(ctx, 'kimi-k2.8-preview')).toBe('high')
-    expect(await defaultFor(ctx, 'hy4-preview')).toBe('high')
+    expect(await defaultFor(ctx, 'hy4std')).toBe('high')
     // An undeclared, unobserved row has no switch at all, so there is nothing
     // to pin and the picker legitimately still offers `Default`.
-    expect(await defaultFor(ctx, 'hy3')).toBeUndefined()
+    expect(await defaultFor(ctx, 'deepseek-v4-pro')).toBeUndefined()
     void ctx.fiber.dispose()
   })
 
@@ -171,14 +171,14 @@ describe('the default level the picker shows', () => {
 describe('probe results merged into the provider', () => {
   it('leaves an undeclared model without a control when nothing was observed', async () => {
     const ctx = await boot({})
-    // `auto` is the old-form shape: no declared set, no observation.
-    expect(await effortsFor(ctx, 'hy3')).toBeUndefined()
+    // `deepseek-v4-pro` is an old-form row: no declared set, no observation.
+    expect(await effortsFor(ctx, 'deepseek-v4-pro')).toBeUndefined()
     void ctx.fiber.dispose()
   })
 
   it('grants exactly the verified spellings for a validating observation', async () => {
     const ctx = await boot({
-      model: 'hy3',
+      model: 'deepseek-v4-pro',
       record: (fingerprint) => ({
         fingerprint,
         validation: 'validating',
@@ -188,7 +188,7 @@ describe('probe results merged into the provider', () => {
         account: ACCOUNT,
       }),
     })
-    const efforts = await effortsFor(ctx, 'hy3')
+    const efforts = await effortsFor(ctx, 'deepseek-v4-pro')
     expect(efforts).toEqual(['high', 'low'])
     // `off` is never conferred by probing, even though the picker knows the level.
     expect(efforts).not.toContain('off')
@@ -198,7 +198,7 @@ describe('probe results merged into the provider', () => {
 
   it('grants nothing for a non-validating observation', async () => {
     const ctx = await boot({
-      model: 'hy3',
+      model: 'deepseek-v4-pro',
       record: (fingerprint) => ({
         fingerprint,
         validation: 'non-validating',
@@ -208,7 +208,7 @@ describe('probe results merged into the provider', () => {
         account: ACCOUNT,
       }),
     })
-    expect(await effortsFor(ctx, 'hy3')).toBeUndefined()
+    expect(await effortsFor(ctx, 'deepseek-v4-pro')).toBeUndefined()
     void ctx.fiber.dispose()
   })
 
@@ -246,7 +246,7 @@ describe('probe results merged into the provider', () => {
 
   it('ignores an observation whose fingerprint no longer matches the catalog', async () => {
     const ctx = await boot({
-      model: 'hy3',
+      model: 'deepseek-v4-pro',
       record: () => ({
         fingerprint: 'stale-fingerprint',
         validation: 'validating',
@@ -256,7 +256,7 @@ describe('probe results merged into the provider', () => {
         account: ACCOUNT,
       }),
     })
-    expect(await effortsFor(ctx, 'hy3')).toBeUndefined()
+    expect(await effortsFor(ctx, 'deepseek-v4-pro')).toBeUndefined()
     void ctx.fiber.dispose()
   })
 })

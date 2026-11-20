@@ -22,7 +22,8 @@
 
 ## 本仓相对上游 v0.5.8 的改动
 
-改动范围限于 host 半边的三处增强（国际版渠道身份头由上游 v0.5.8 自带，无需重复修改）：
+改动范围限于 host 半边的三处增强，另加一处静态兜底清单更新
+（国际版渠道身份头由上游 v0.5.8 自带，无需重复修改）：
 
 1. **`src/protocol/app-version.ts`** — Windows 上从 `resources/install-manifest.json` 的
    `appVersion` 读国际版真实版本（如 `5.8.4`）；上游在非 macOS 平台直接回落到内置常量
@@ -39,5 +40,10 @@
 
 配套测试改动：`tests/desktop-credential-protection.spec.ts` 的发现策略断言按产品拆分
 （CN → `cnAppDiscovery()`，Global → `aiAppDiscovery()`）。
+
+此外，**静态兜底清单已更新到 2026-11-19 的 live 阵容**（`src/catalog/index.ts`）：
+国内版 16 项、国际版 26 项，含计费倍率与推理预算元数据；配套更新了
+`tests/upstream.spec.ts` 的一致性 pin、`tests/variants.spec.ts` 等用例中的模型 id。
+兜底清单不烤入促销 badge，保持 verbatim 快照语义。
 
 上述改动同样以 MIT 许可发布，与 [LICENSE](LICENSE) 一致。

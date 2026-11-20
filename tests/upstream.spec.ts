@@ -731,209 +731,191 @@ describe('CN catalog: /v3/config roster, badge merge, and fallback consistency',
    * parse, so the two cannot drift apart silently.
    */
 
-  /** Raw `/v3/config` rows for the 2026-09-23 CN roster, verbatim from the live document. */
+  /** Raw `/v3/config` rows for the 2026-11-19 CN roster, verbatim from the live document. */
   const LIVE_ROWS: readonly Record<string, unknown>[] = [
     {
-      id: 'hy4-preview',
-      name: 'Hy4 preview',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 64_000,
+      id: 'hy4std',
+      name: 'Hy4',
+      maxInputTokens: 960000,
+      maxOutputTokens: 64000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: {
-        canDisableThinking: false,
-        defaultEffort: 'high',
-        summary: 'auto',
-        supportedEfforts: ['high'],
-      },
+      reasoning: { supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
       credits: 'x0.29 credits',
     },
     {
-      id: 'hy3',
-      name: 'Hy3',
-      maxInputTokens: 192_000,
-      maxOutputTokens: 64_000,
+      id: 'hy4flash-free',
+      name: 'Hy4 flash',
+      maxInputTokens: 960000,
+      maxOutputTokens: 64000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'high', summary: 'auto' },
+      reasoning: { supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
       credits: 'x0.00 credits',
     },
     {
-      id: 'hy3-x',
-      name: 'Hy3',
-      maxInputTokens: 192_000,
-      maxOutputTokens: 64_000,
+      id: 'hy4flash',
+      name: 'Hy4 flash',
+      maxInputTokens: 960000,
+      maxOutputTokens: 64000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'high', summary: 'auto' },
-      credits: 'x0.05 credits',
+      reasoning: { supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
+      credits: 'x0.03 credits',
     },
     {
       id: 'deepseek-v4.1-flash',
-      name: 'Deepseek-V4.1-Flash',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 128_000,
+      name: 'DeepSeek-V4.1-Flash',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 128000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'high', summary: 'auto' },
-      credits: 'x0.03 credits',
+      reasoning: { supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+      credits: 'x0.11 credits',
     },
     {
       id: 'glm-5.3',
       name: 'GLM-5.3',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 64_000,
+      maxInputTokens: 1000000,
+      maxOutputTokens: 64000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
-      credits: 'x0.79 credits',
+      reasoning: { supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'max', canDisableThinking: false },
+      credits: 'x0.69 credits',
     },
     {
       id: 'glm-5.3-flash',
       name: 'GLM-5.3-Flash',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 131_072,
+      maxInputTokens: 1000000,
+      maxOutputTokens: 131072,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: {
-        canDisableThinking: true,
-        defaultEffort: 'high',
-        summary: 'auto',
-        supportedEfforts: ['low', 'high', 'max'],
-      },
-      credits: 'x0.06 credits',
+      reasoning: { supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+      credits: 'x0.08 credits',
     },
     {
       id: 'glm-5.2',
       name: 'GLM-5.2',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 64_000,
+      maxInputTokens: 1000000,
+      maxOutputTokens: 64000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
+      reasoning: { defaultEffort: 'medium', canDisableThinking: false },
       credits: 'x0.79 credits',
     },
     {
-      id: 'glm-5.1',
-      name: 'GLM-5.1',
-      maxInputTokens: 200_000,
-      maxOutputTokens: 48_000,
+      id: 'space-bunny',
+      name: 'Space-Bunny',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 128000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
-      credits: 'x0.79 credits',
+      reasoning: { supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'max', canDisableThinking: false },
+      credits: 'x0.08 credits',
     },
     {
-      id: 'glm-5v-turbo',
-      name: 'GLM-5v-Turbo',
-      maxInputTokens: 200_000,
-      maxOutputTokens: 64_000,
+      id: 'minimax-m3.1-flash',
+      name: 'MiniMax-M3.1-Flash',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 128000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
-      credits: 'x0.71 credits',
-    },
-    {
-      id: 'minimax-m3',
-      name: 'MiniMax-M3',
-      maxInputTokens: 512_000,
-      maxOutputTokens: 64_000,
-      supportsImages: true,
-      supportsReasoning: true,
-      onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
-      credits: 'x0.25 credits',
+      reasoning: { supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'max', canDisableThinking: false },
+      credits: 'x0.08 credits',
     },
     {
       id: 'minimax-m2.7',
       name: 'MiniMax-M2.7',
-      maxInputTokens: 200_000,
-      maxOutputTokens: 48_000,
+      maxInputTokens: 200000,
+      maxOutputTokens: 48000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
+      reasoning: { defaultEffort: 'medium', canDisableThinking: false },
       credits: 'x0.19 credits',
+    },
+    {
+      id: 'kimi-k3.1-pro',
+      name: 'Kimi-K3.1-Pro',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 32000,
+      supportsImages: true,
+      supportsReasoning: true,
+      onlyReasoning: true,
+      reasoning: { supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+      credits: 'x0.97 credits',
     },
     {
       id: 'kimi-k3-1',
       name: 'Kimi-K3',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 32_000,
+      maxInputTokens: 1000000,
+      maxOutputTokens: 32000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
+      reasoning: { defaultEffort: 'medium', canDisableThinking: false },
       credits: 'x1.62 credits',
     },
     {
       id: 'kimi-k2.8-preview',
       name: 'Kimi-K2.8-Preview',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 64_000,
+      maxInputTokens: 1000000,
+      maxOutputTokens: 64000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: {
-        canDisableThinking: true,
-        defaultEffort: 'high',
-        summary: 'auto',
-        supportedEfforts: ['low', 'high', 'max'],
-      },
+      reasoning: { supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
       credits: 'x0.77 credits',
     },
     {
-      id: 'kimi-k2.7',
-      name: 'Kimi-K2.7-Code',
-      maxInputTokens: 256_000,
-      maxOutputTokens: 32_000,
-      supportsImages: true,
-      supportsReasoning: true,
-      onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
-      credits: 'x0.57 credits',
-    },
-    {
-      id: 'kimi-k2.6',
-      name: 'Kimi-K2.6',
-      maxInputTokens: 256_000,
-      maxOutputTokens: 32_000,
-      supportsImages: true,
-      supportsReasoning: true,
-      onlyReasoning: true,
-      reasoning: { effort: 'medium', summary: 'auto' },
-      credits: 'x0.52 credits',
-    },
-    {
       id: 'deepseek-v4-pro',
-      name: 'Deepseek-V4-Pro',
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 128_000,
+      name: 'DeepSeek-V4-Pro',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 128000,
       supportsImages: true,
       supportsReasoning: true,
       onlyReasoning: true,
-      reasoning: { effort: 'high', summary: 'auto' },
+      reasoning: { defaultEffort: 'high', canDisableThinking: false },
       credits: 'x0.51 credits',
     },
+    {
+      id: 'step-5-preview',
+      name: 'Step-5-Preview',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 64000,
+      supportsImages: true,
+      supportsReasoning: true,
+      onlyReasoning: true,
+      reasoning: { supportedEfforts: ['low', 'medium', 'high'], defaultEffort: 'high', canDisableThinking: false },
+      credits: 'x0.33 credits',
+    },
+    {
+      id: 'mimo-v2.6-pro',
+      name: 'Xiaomi MiMo-V2.6-Pro',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 128000,
+      supportsImages: true,
+      supportsReasoning: true,
+      onlyReasoning: true,
+      reasoning: { defaultEffort: 'high', canDisableThinking: false },
+      credits: 'x0.13 credits',
+    },
   ]
-  const LIVE_ROSTER = LIVE_ROWS.map((row) => String(row['id']))
-  /** Badge tags live only in the console document; verbatim from the same day. */
   const CONSOLE_BADGES = new Map<string, readonly string[]>([
-    ['hy4-preview', ['badge:夜间免费:#FF0000']],
-    ['hy3', ['badge:限时免费:#FF0000']],
-    ['glm-5.2', ['badge:夜间折扣:#1E90FF']],
-    ['deepseek-v4.1-flash', ['badge:独家优惠:#FF0000']],
+    ['hy4flash-free', ['badge:限时免费:#FF0000']],
+    ['glm-5.2', ['badge:夜间折扣:#FF0000']],
   ])
 
+  const LIVE_ROSTER = LIVE_ROWS.map((row) => String(row['id']))
   it('membership is the cli roster intersected with usable rows', () => {
     // A retired roster id with no row, a disabled row, and a zero-capped row
     // must all drop out; published-but-unservable ids never reach the picker.
@@ -964,8 +946,8 @@ describe('CN catalog: /v3/config roster, badge merge, and fallback consistency',
 
   it('merges the console document’s badge tags without trusting it for anything else', () => {
     const document = {
-      models: LIVE_ROWS.filter((row) => row['id'] === 'hy3'),
-      agents: [{ name: 'cli', models: ['hy3'] }],
+      models: LIVE_ROWS.filter((row) => row['id'] === 'hy4flash-free'),
+      agents: [{ name: 'cli', models: ['hy4flash-free'] }],
     }
     const models = parseModelCatalog(document, false, CONSOLE_BADGES)
     expect(models[0]?.billing).toEqual({
@@ -981,19 +963,14 @@ describe('CN catalog: /v3/config roster, badge merge, and fallback consistency',
     // stable field — membership, order, metadata, credits, free flag.
     // Promotional badges are the deliberate exception: they are dynamic
     // console-side promotions, so they ride the live merge only and are
-    // stripped here before the comparison. (The other deviation is
-    // display-only: the fallback renames `hy3-x`, which the document names
-    // "Hy3", and the parse cannot know to do that.)
+    // stripped here before the comparison.
     const document = { models: LIVE_ROWS, agents: [{ name: 'cli', models: LIVE_ROSTER }] }
     const parsed = parseModelCatalog(document, false, CONSOLE_BADGES)
     const stable = parsed.map((model) => {
       const { badges: _badges, ...billing } = model.billing ?? {}
       return { ...model, billing }
     })
-    const fallback = FALLBACK_WORKBUDDY_MODELS.map((model) =>
-      model.id === 'hy3-x' ? { ...model, name: 'Hy3' } : model,
-    )
-    expect(stable).toEqual(fallback)
+    expect(stable).toEqual(FALLBACK_WORKBUDDY_MODELS)
     // The badges themselves stay live-only, never baked into the fallback.
     expect(FALLBACK_WORKBUDDY_MODELS.every((model) => model.billing?.badges === undefined)).toBe(
       true,
@@ -1003,7 +980,7 @@ describe('CN catalog: /v3/config roster, badge merge, and fallback consistency',
         .filter((model) => model.billing?.badges !== undefined)
         .map((model) => model.id)
         .sort(),
-    ).toEqual(['deepseek-v4.1-flash', 'glm-5.2', 'hy3', 'hy4-preview'])
+    ).toEqual(['glm-5.2', 'hy4flash-free'])
   })
 })
 
