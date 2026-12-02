@@ -1147,12 +1147,12 @@ declare class WorkBuddyCredentialStore {
 type WorkBuddyModelInfo = WorkBuddyUpstreamModel;
 /**
  * Static CLI models observed on the CN endpoint (re-verified against the live
- * `/v3/config` document 2026-11-19, including the thinking-effort and billing
+ * `/v3/config` document 2026-12-02, including the thinking-effort and billing
  * metadata). The upstream refresh replaces this list at startup; it exists so
  * the provider registers with a usable catalog even while the first fetch is
  * in flight or offline.
  *
- * The list tracks the `cli` agent's model roster exactly — the 16 models it
+ * The list tracks the `cli` agent's model roster exactly — the 17 models it
  * offered that day. The roster churns quickly (`auto`, `kimi-k3-1`,
  * `minimax-m3` each appeared or vanished within days, and a competing patch's
  * 2026-09-22 snapshot named three ids that were gone a day later), so this

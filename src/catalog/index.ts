@@ -13,12 +13,12 @@ export type WorkBuddyModelInfo = WorkBuddyUpstreamModel
 
 /**
  * Static CLI models observed on the CN endpoint (re-verified against the live
- * `/v3/config` document 2026-11-19, including the thinking-effort and billing
+ * `/v3/config` document 2026-12-02, including the thinking-effort and billing
  * metadata). The upstream refresh replaces this list at startup; it exists so
  * the provider registers with a usable catalog even while the first fetch is
  * in flight or offline.
  *
- * The list tracks the `cli` agent's model roster exactly — the 16 models it
+ * The list tracks the `cli` agent's model roster exactly — the 17 models it
  * offered that day. The roster churns quickly (`auto`, `kimi-k3-1`,
  * `minimax-m3` each appeared or vanished within days, and a competing patch's
  * 2026-09-22 snapshot named three ids that were gone a day later), so this
@@ -72,6 +72,15 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     supportsImages: true,
     reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
     billing: { credits: 'x0.11 credits', free: false },
+  },
+  {
+    id: 'glm-5.4',
+    name: 'GLM-5.4',
+    contextWindow: 1000000,
+    maxTokens: 32768,
+    supportsImages: true,
+    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    billing: { credits: 'x0.69 credits', free: false },
   },
   {
     id: 'glm-5.3',
@@ -164,8 +173,8 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     billing: { credits: 'x0.51 credits', free: false },
   },
   {
-    id: 'step-5-preview',
-    name: 'Step-5-Preview',
+    id: 'step-5',
+    name: 'Step-5',
     contextWindow: 1000000,
     maxTokens: 64000,
     supportsImages: true,
@@ -197,9 +206,11 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
  */
 export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
   {
-    id: 'default-model',
+    id: 'auto',
     name: 'Auto',
     contextWindow: 176000,
+    maxInputTokens: 176000,
+    supportedContextWindows: [],
     maxTokens: 24000,
     supportsImages: true,
     reasoning: { supports: false, onlyReasoning: false, canDisableThinking: true },
@@ -209,6 +220,8 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     id: 'max-model',
     name: 'Max',
     contextWindow: 272000,
+    maxInputTokens: 272000,
+    supportedContextWindows: [],
     maxTokens: 72000,
     supportsImages: true,
     reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
@@ -263,9 +276,34 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     billing: { credits: 'x0.11', free: false },
   },
   {
+    id: 'deepseek-v4.1-flash',
+    name: 'Deepseek-V4.1-Flash',
+    contextWindow: 300000,
+    defaultContextWindow: 300000,
+    maxInputTokens: 1000000,
+    supportedContextWindows: [300000, 600000, 1000000],
+    maxTokens: 393216,
+    supportsImages: true,
+    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    billing: { credits: 'x0.00', free: true },
+  },
+  {
+    id: 'step-5',
+    name: 'Step-5',
+    contextWindow: 1000000,
+    maxInputTokens: 1000000,
+    supportedContextWindows: [],
+    maxTokens: 64000,
+    supportsImages: true,
+    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    billing: { credits: 'x0.33', free: false },
+  },
+  {
     id: 'gpt-6.2-astra',
     name: 'GPT-6.2-Astra',
     contextWindow: 1000000,
+    maxInputTokens: 1000000,
+    supportedContextWindows: [],
     maxTokens: 128000,
     supportsImages: true,
     reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
@@ -287,6 +325,8 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     id: 'gpt-6.2-sol',
     name: 'GPT-6.2-Sol',
     contextWindow: 1000000,
+    maxInputTokens: 1000000,
+    supportedContextWindows: [],
     maxTokens: 128000,
     supportsImages: true,
     reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
@@ -320,6 +360,8 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     id: 'gpt-6.1-terra',
     name: 'GPT-6.1-Terra',
     contextWindow: 1000000,
+    maxInputTokens: 1000000,
+    supportedContextWindows: [],
     maxTokens: 128000,
     supportsImages: true,
     reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
@@ -398,22 +440,27 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     billing: { credits: 'x0.95', free: false },
   },
   {
-    id: 'gemini-4-carbon',
-    name: 'Gemini-4-Carbon',
+    id: 'gemini-4-hydrogen',
+    name: 'Gemini-4-Hydrogen',
     contextWindow: 1000000,
+    maxInputTokens: 1000000,
+    supportedContextWindows: [],
     maxTokens: 65536,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'medium', canDisableThinking: false },
-    billing: { credits: 'x2.04', free: false },
+    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    billing: { credits: 'x1.38', free: false },
   },
   {
-    id: 'gemini-4-argon',
-    name: 'Gemini-4-Argon',
-    contextWindow: 1000000,
-    maxTokens: 65536,
+    id: 'glm-5.4',
+    name: 'GLM-5.4',
+    contextWindow: 300000,
+    defaultContextWindow: 300000,
+    maxInputTokens: 1000000,
+    supportedContextWindows: [300000, 600000, 1000000],
+    maxTokens: 32768,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'medium', canDisableThinking: false },
-    billing: { credits: 'x2.04', free: false },
+    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    billing: { credits: 'x0.69', free: false },
   },
   {
     id: 'glm-5.3',

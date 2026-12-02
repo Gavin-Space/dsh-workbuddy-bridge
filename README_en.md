@@ -42,7 +42,7 @@ on top of that, this fork adds three fixes and one static-roster sync:
 | International version resolution | Not readable on Windows; catalog UA falls back to the built-in `5.5.2` | Reads the real version from `install-manifest.json` (e.g. `5.8.4`) |
 | International credential decryption | Only knows `WorkBuddy.exe`; the international app either has no binary found or uses the wrong product's key | Auto-discovers the international app's own `WorkBuddyAI.exe` (`windows-workbuddy-ai` strategy); no `WORKBUDDY_ELECTRON_BIN` needed |
 | Stale model catalog | A live catalog is never refreshed once fetched; pricing/promotion changes (e.g. hy4 going paid) need a restart | `CATALOG_TTL_SWEEPS = 180`; aged catalogs are re-fetched automatically |
-| Stale static fallback | The fallback CN 16 / international 20 rosters were the old lineup (including retired `hy3`, `hy4-preview`) | Synced to the 2026-11-19 live roster: CN 16, international 26, with the latest billing and reasoning metadata |
+| Stale static fallback | The fallback CN 16 / international 20 rosters were the old lineup (including retired `hy3`, `hy4-preview`) | Synced to the 2026-12-02 live roster: CN 17, international 28, with the latest billing and reasoning metadata |
 
 The three fixes live on the host half (`src/index.ts`, `src/protocol/app-version.ts`, `src/credential/`);
 **CN requests are untouched**. The fourth only refreshes the static fallback snapshot (`src/catalog/index.ts`). Details in [NOTICE](NOTICE).

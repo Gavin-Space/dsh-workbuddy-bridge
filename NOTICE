@@ -41,8 +41,8 @@
 配套测试改动：`tests/desktop-credential-protection.spec.ts` 的发现策略断言按产品拆分
 （CN → `cnAppDiscovery()`，Global → `aiAppDiscovery()`）。
 
-此外，**静态兜底清单已更新到 2026-11-19 的 live 阵容**（`src/catalog/index.ts`）：
-国内版 16 项、国际版 26 项，含计费倍率与推理预算元数据；配套更新了
+此外，**静态兜底清单已更新到 2026-12-02 的 live 阵容**（`src/catalog/index.ts`）：
+国内版 17 项、国际版 28 项，含计费倍率与推理预算元数据；配套更新了
 `tests/upstream.spec.ts` 的一致性 pin、`tests/variants.spec.ts` 等用例中的模型 id。
 兜底清单不烤入促销 badge，保持 verbatim 快照语义。
 

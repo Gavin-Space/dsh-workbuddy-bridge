@@ -41,7 +41,7 @@
 | 国际版版本号解析 | Windows 上读不到，目录请求 UA 回落成内置的 `5.5.2` | 从 `install-manifest.json` 读真实版本（如 `5.8.4`） |
 | 国际版凭据解密 | 只认 `WorkBuddy.exe`，国际版要么找不到二进制、要么用错产品的密钥 | 自动发现国际版自己的 `WorkBuddyAI.exe`（`windows-workbuddy-ai` 策略），无需 `WORKBUDDY_ELECTRON_BIN` |
 | 模型目录过期 | live 目录拉取成功后永不刷新，定价/促销变化（如 hy4 转收费）要重启才生效 | `CATALOG_TTL_SWEEPS = 180`，超时自动重拉 |
-| 静态兜底清单过时 | 兜底的 CN 16 / 国际版 20 项仍是旧阵容（含已下线的 `hy3`、`hy4-preview`） | 同步到 2026-11-19 live 阵容：CN 16 项、国际版 26 项，含最新计费与推理元数据 |
+| 静态兜底清单过时 | 兜底的 CN 16 / 国际版 20 项仍是旧阵容（含已下线的 `hy3`、`hy4-preview`） | 同步到 2026-12-02 live 阵容：CN 17 项、国际版 28 项，含最新计费与推理元数据 |
 
 三处修复都在 host 半边（`src/index.ts`、`src/protocol/app-version.ts`、`src/credential/`），
 **国内版请求一字节未动**；第四处仅更新静态兜底快照（`src/catalog/index.ts`）。细节见 [NOTICE](NOTICE)。

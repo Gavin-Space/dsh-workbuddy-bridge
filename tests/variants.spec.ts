@@ -292,8 +292,8 @@ describe('catalog visibility and separation', () => {
   it('gives each variant its own roster', () => {
     const cn = FALLBACK_WORKBUDDY_MODELS.map((model) => model.id)
     const ai = FALLBACK_WORKBUDDY_AI_MODELS.map((model) => model.id)
-    expect(ai).toHaveLength(26)
-    expect(cn).toHaveLength(16)
+    expect(ai).toHaveLength(28)
+    expect(cn).toHaveLength(17)
     expect(cn).toContain('deepseek-v4.1-flash')
     expect(cn).toContain('kimi-k2.8-preview')
     expect(cn).not.toContain('deepseek-v4-flash')
@@ -302,6 +302,7 @@ describe('catalog visibility and separation', () => {
       'hy4flash-free',
       'hy4flash',
       'deepseek-v4.1-flash',
+      'glm-5.4',
       'glm-5.3',
       'glm-5.3-flash',
       'glm-5.2',
@@ -312,7 +313,7 @@ describe('catalog visibility and separation', () => {
       'kimi-k3-1',
       'kimi-k2.8-preview',
       'deepseek-v4-pro',
-      'step-5-preview',
+      'step-5',
       'mimo-v2.6-pro',
     ])
     // International-only models must not appear in the CN roster, and vice

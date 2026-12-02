@@ -731,7 +731,7 @@ describe('CN catalog: /v3/config roster, badge merge, and fallback consistency',
    * parse, so the two cannot drift apart silently.
    */
 
-  /** Raw `/v3/config` rows for the 2026-11-19 CN roster, verbatim from the live document. */
+  /** Raw `/v3/config` rows for the 2026-12-02 CN roster, verbatim from the live document. */
   const LIVE_ROWS: readonly Record<string, unknown>[] = [
     {
       id: 'hy4std',
@@ -776,6 +776,17 @@ describe('CN catalog: /v3/config roster, badge merge, and fallback consistency',
       onlyReasoning: true,
       reasoning: { supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
       credits: 'x0.11 credits',
+    },
+    {
+      id: 'glm-5.4',
+      name: 'GLM-5.4',
+      maxInputTokens: 1000000,
+      maxOutputTokens: 32768,
+      supportsImages: true,
+      supportsReasoning: true,
+      onlyReasoning: true,
+      reasoning: { supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+      credits: 'x0.69 credits',
     },
     {
       id: 'glm-5.3',
@@ -888,8 +899,8 @@ describe('CN catalog: /v3/config roster, badge merge, and fallback consistency',
       credits: 'x0.51 credits',
     },
     {
-      id: 'step-5-preview',
-      name: 'Step-5-Preview',
+      id: 'step-5',
+      name: 'Step-5',
       maxInputTokens: 1000000,
       maxOutputTokens: 64000,
       supportsImages: true,
