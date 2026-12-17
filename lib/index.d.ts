@@ -730,7 +730,7 @@ declare class WorkBuddyUpstreamClient {
    * Normalization is idempotent, so a caller that already prepared the body
    * (the shim does) sees no second change.
    */
-  chatStream(credential: WorkBuddyCredential, bodyJson: string, signal?: AbortSignal): Promise<WorkBuddyChatResult>;
+  chatStream(credential: WorkBuddyCredential, bodyJson: string, signal?: AbortSignal, conversationId?: string): Promise<WorkBuddyChatResult>;
   /** POST the token-refresh endpoint; the caller merges the outcome. */
   refreshToken(credential: WorkBuddyCredential): Promise<WorkBuddyRefreshOutcome>;
   /**

@@ -33,7 +33,8 @@
 ## This is a fork
 
 This repository is a modified version of [zlZayn/dsh-workbuddy-bridge](https://github.com/zlZayn/dsh-workbuddy-bridge) **v0.5.8**;
-the original copyright and MIT license are fully preserved — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+it also carries upstream **v0.5.10**'s HY4 per-session prompt-cache reuse (`ac83c21`; this fork's version is therefore tagged `0.5.10`).
+The original copyright and MIT license are fully preserved — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 Upstream v0.5.8 already ships its own international channel-identity header fix (`X-Trace-ID` + four `X-Conversation-*` headers);
 on top of that, this fork adds three fixes and one static-roster sync:
 
@@ -43,9 +44,10 @@ on top of that, this fork adds three fixes and one static-roster sync:
 | International credential decryption | Only knows `WorkBuddy.exe`; the international app either has no binary found or uses the wrong product's key | Auto-discovers the international app's own `WorkBuddyAI.exe` (`windows-workbuddy-ai` strategy); no `WORKBUDDY_ELECTRON_BIN` needed |
 | Stale model catalog | A live catalog is never refreshed once fetched; pricing/promotion changes (e.g. hy4 going paid) need a restart | `CATALOG_TTL_SWEEPS = 180`; aged catalogs are re-fetched automatically |
 | Stale static fallback | The fallback CN 16 / international 20 rosters were the old lineup (including retired `hy3`, `hy4-preview`) | Synced to the 2026-12-02 live roster: CN 17, international 28, with the latest billing and reasoning metadata |
+| HY4 prompt cache | v0.5.8 mints a fresh `X-Conversation-ID` per request, so cache cannot be reused | Carries upstream v0.5.10: stable per-DSH-session reuse (`hy4std`/`hy4flash`/`hy4flash-free`; disable with `WORKBUDDY_HY4_CACHE_AFFINITY=0`) |
 
 The three fixes live on the host half (`src/index.ts`, `src/protocol/app-version.ts`, `src/credential/`);
-**CN requests are untouched**. The fourth only refreshes the static fallback snapshot (`src/catalog/index.ts`). Details in [NOTICE](NOTICE).
+**CN requests are untouched**. The fourth only refreshes the static fallback snapshot (`src/catalog/index.ts`), the fifth comes from upstream v0.5.10. Details in [NOTICE](NOTICE).
 
 ### Install directly from GitHub
 
@@ -175,6 +177,8 @@ Mechanism and trade-offs in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 </p>
 
 ## Compatibility and limits
+
+The bridge reuses a prompt cache identifier per DSH session for `hy4std`, `hy4flash`, and `hy4flash-free` in both CN and Global. To disable this behavior, set `WORKBUDDY_HY4_CACHE_AFFINITY=0` before starting the host.
 
 A group without credentials does not appear. The host version floor, platform support, where the model
 catalog comes from and known gaps

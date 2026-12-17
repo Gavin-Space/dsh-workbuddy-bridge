@@ -1,7 +1,8 @@
 # dsh-workbuddy-bridge — 来源与版权归属
 
 本仓是 [zlZayn/dsh-workbuddy-bridge](https://github.com/zlZayn/dsh-workbuddy-bridge) 的修改版，
-基于其 **v0.5.8** 版本，在原有基础上继续维护。
+基于其 **v0.5.8** 版本，并已合入上游 **v0.5.10** 的 HY4 会话缓存复用
+（提交 `ac83c21`，本仓版本随之标为 `0.5.10`），在原有基础上继续维护。
 
 ## 原始作者与版权
 
@@ -45,5 +46,10 @@
 国内版 17 项、国际版 28 项，含计费倍率与推理预算元数据；配套更新了
 `tests/upstream.spec.ts` 的一致性 pin、`tests/variants.spec.ts` 等用例中的模型 id。
 兜底清单不烤入促销 badge，保持 verbatim 快照语义。
+
+此外，本仓合入了上游 v0.5.10 的 HY4 提示词缓存复用（提交 `ac83c21`）：
+`hy4std`/`hy4flash`/`hy4flash-free` 按 DSH 会话稳定复用 `X-Conversation-ID`，
+提升 HY4 的提示词缓存命中；排障时可用 `WORKBUDDY_HY4_CACHE_AFFINITY=0` 关闭。
+配套新增 `tests/cache-affinity.spec.ts`。该改动版权与 MIT 许可同上。
 
 上述改动同样以 MIT 许可发布，与 [LICENSE](LICENSE) 一致。
