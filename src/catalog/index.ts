@@ -43,7 +43,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 960000,
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['high'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.29 credits', free: false },
   },
   {
@@ -52,7 +58,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 960000,
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['high'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.00 credits', free: true },
   },
   {
@@ -61,7 +73,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 960000,
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['high'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.03 credits', free: false },
   },
   {
@@ -70,7 +88,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x0.11 credits', free: false },
   },
   {
@@ -79,7 +103,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 32768,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x0.69 credits', free: false },
   },
   {
@@ -88,7 +118,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'max', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'max',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.69 credits', free: false },
   },
   {
@@ -97,7 +133,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 131072,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.08 credits', free: false },
   },
   {
@@ -106,7 +148,12 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'medium', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'medium',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.79 credits', free: false },
   },
   {
@@ -115,7 +162,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'max', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'max',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.08 credits', free: false },
   },
   {
@@ -124,7 +177,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'max', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'max',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.08 credits', free: false },
   },
   {
@@ -133,7 +192,12 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 200000,
     maxTokens: 48000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'medium', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'medium',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.19 credits', free: false },
   },
   {
@@ -142,7 +206,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 32000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.97 credits', free: false },
   },
   {
@@ -151,7 +221,12 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 32000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'medium', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'medium',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.62 credits', free: false },
   },
   {
@@ -160,7 +235,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x0.77 credits', free: false },
   },
   {
@@ -169,7 +250,12 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.51 credits', free: false },
   },
   {
@@ -178,7 +264,13 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.33 credits', free: false },
   },
   {
@@ -187,7 +279,12 @@ export const FALLBACK_WORKBUDDY_MODELS: readonly WorkBuddyModelInfo[] = [
     contextWindow: 1000000,
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.13 credits', free: false },
   },
 ]
@@ -224,7 +321,12 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [],
     maxTokens: 72000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.33 credits', free: false },
   },
   {
@@ -236,7 +338,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 960000],
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['high'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.29', free: false },
   },
   {
@@ -248,7 +356,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 960000],
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['high'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.03', free: false },
   },
   {
@@ -260,7 +374,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 960000],
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['high'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['high'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.00', free: true },
   },
   {
@@ -272,7 +392,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.11', free: false },
   },
   {
@@ -284,7 +410,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 393216,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x0.00', free: true },
   },
   {
@@ -295,7 +427,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [],
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.33', free: false },
   },
   {
@@ -306,7 +444,12 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x4.34', free: false },
   },
   {
@@ -318,7 +461,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [272000, 600000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x6.67', free: false },
   },
   {
@@ -329,7 +478,12 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.09', free: false },
   },
   {
@@ -341,7 +495,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [272000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.33', free: false },
   },
   {
@@ -353,7 +513,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [272000, 600000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.33', free: false },
   },
   {
@@ -364,7 +530,12 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.54', free: false },
   },
   {
@@ -376,7 +547,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [272000, 600000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.07', free: false },
   },
   {
@@ -388,7 +565,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [272000, 600000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: false, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: false,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x3.47', free: false },
   },
   {
@@ -400,7 +583,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [272000, 600000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: false, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: false,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x1.39', free: false },
   },
   {
@@ -412,7 +601,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [272000, 600000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: false, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: false,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x0.14', free: false },
   },
   {
@@ -424,7 +619,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [200000, 500000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.90', free: false },
   },
   {
@@ -436,7 +637,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 1000000],
     maxTokens: 65536,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high'], defaultEffort: 'medium', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high'],
+      defaultEffort: 'medium',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.95', free: false },
   },
   {
@@ -447,7 +654,12 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [],
     maxTokens: 65536,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.38', free: false },
   },
   {
@@ -459,7 +671,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 32768,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: true },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: true,
+    },
     billing: { credits: 'x0.69', free: false },
   },
   {
@@ -471,7 +689,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 64000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.69', free: false },
   },
   {
@@ -483,7 +707,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 131072,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.08', free: false },
   },
   {
@@ -495,7 +725,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 32000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.97', free: false },
   },
   {
@@ -507,7 +743,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 32000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'high', 'max'], defaultEffort: 'high', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'high', 'max'],
+      defaultEffort: 'high',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.56', free: false },
   },
   {
@@ -519,7 +761,12 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 32000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, defaultEffort: 'medium', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      defaultEffort: 'medium',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x1.62', free: false },
   },
   {
@@ -531,7 +778,13 @@ export const FALLBACK_WORKBUDDY_AI_MODELS: readonly WorkBuddyModelInfo[] = [
     supportedContextWindows: [300000, 600000, 1000000],
     maxTokens: 128000,
     supportsImages: true,
-    reasoning: { supports: true, onlyReasoning: true, supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'max', canDisableThinking: false },
+    reasoning: {
+      supports: true,
+      onlyReasoning: true,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'max',
+      canDisableThinking: false,
+    },
     billing: { credits: 'x0.08', free: false },
   },
 ]

@@ -32,40 +32,26 @@
 
 ## This is a fork
 
-This repository is a modified version of [zlZayn/dsh-workbuddy-bridge](https://github.com/zlZayn/dsh-workbuddy-bridge) **v0.5.8**;
-it also carries upstream **v0.5.10**'s HY4 per-session prompt-cache reuse (`ac83c21`; this fork's version is therefore tagged `0.5.10`).
-The original copyright and MIT license are fully preserved — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
-Upstream v0.5.8 already ships its own international channel-identity header fix (`X-Trace-ID` + four `X-Conversation-*` headers);
-on top of that, this fork adds three fixes and one static-roster sync:
+This repository is a modified copy of [dsh-plugin-lab/dsh-workbuddy-bridge](https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge) **v0.6.0**,
+tracking upstream's compatibility with **DSH 0.3.0**. Upstream copyright and the MIT licence are preserved in full; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Upstream v0.6.0 already includes automatic discovery of the international app's credentials (`WorkBuddyAI.exe` / `WorkBuddyAI-app.exe`) and HY4 conversation cache affinity, so this fork uses the upstream implementation for both. The remaining fork-specific changes:
 
-| Issue | Upstream v0.5.8 behavior | This fork |
+| Area | Upstream v0.6.0 behaviour | This fork |
 |---|---|---|
-| International version resolution | Not readable on Windows; catalog UA falls back to the built-in `5.5.2` | Reads the real version from `install-manifest.json` (e.g. `5.8.4`) |
-| International credential decryption | Only knows `WorkBuddy.exe`; the international app either has no binary found or uses the wrong product's key | Auto-discovers the international app's own `WorkBuddyAI.exe` (`windows-workbuddy-ai` strategy); no `WORKBUDDY_ELECTRON_BIN` needed |
-| Stale model catalog | A live catalog is never refreshed once fetched; pricing/promotion changes (e.g. hy4 going paid) need a restart | `CATALOG_TTL_SWEEPS = 180`; aged catalogs are re-fetched automatically |
-| Stale static fallback | The fallback CN 16 / international 20 rosters were the old lineup (including retired `hy3`, `hy4-preview`) | Synced to the 2026-12-02 live roster: CN 17, international 28, with the latest billing and reasoning metadata |
-| HY4 prompt cache | v0.5.8 mints a fresh `X-Conversation-ID` per request, so cache cannot be reused | Carries upstream v0.5.10: stable per-DSH-session reuse (`hy4std`/`hy4flash`/`hy4flash-free`; disable with `WORKBUDDY_HY4_CACHE_AFFINITY=0`) |
-
-The three fixes live on the host half (`src/index.ts`, `src/protocol/app-version.ts`, `src/credential/`);
-**CN requests are untouched**. The fourth only refreshes the static fallback snapshot (`src/catalog/index.ts`), the fifth comes from upstream v0.5.10. Details in [NOTICE](NOTICE).
+| International app version | Not read on Windows; the catalog request's User-Agent falls back to the built-in `5.5.2` | Reads the real version (e.g. `5.8.4`) from `install-manifest.json`'s `appVersion`, then tries the `version` file |
+| Stale live catalog | A successful live catalog is only retried on failure; price/promo changes need a restart | `CATALOG_TTL_SWEEPS = 180`: a live catalog older than the TTL is fetched again |
+| Outdated static fallback roster | The fallback roster is still the old line-up | Synced to the 2026-12-02 live roster: CN 17 models, international 28, with current credit and reasoning metadata |
 
 ### Install directly from GitHub
 
-This repo **commits the built `lib/`**, so no build step is needed:
+This repository commits the built `lib/` output, so no build step is needed:
 
 ```sh
 dsh plugin --profile web add github:Gavin-Space/dsh-workbuddy-bridge
 dsh web
 ```
 
-For Desktop and TUI replace `--profile web` with `desktop` / `dsh-tui`.
-
-### Upstream docs still apply
-
-The capability description, plugin-page usage, and reasoning-tier design below are unchanged and can be read as-is.
-The npm / CI / Releases badges and links point at the upstream repository; this fork does not publish to npm.
-
----
+For Desktop and TUI, replace `--profile web` with `desktop` / `dsh-tui`.
 
 > [!NOTE]
 > **Credentials never leave this machine**: sign-in state is read from the WorkBuddy desktop app's own
@@ -180,8 +166,9 @@ Mechanism and trade-offs in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 The bridge reuses a prompt cache identifier per DSH session for `hy4std`, `hy4flash`, and `hy4flash-free` in both CN and Global. To disable this behavior, set `WORKBUDDY_HY4_CACHE_AFFINITY=0` before starting the host.
 
-A group without credentials does not appear. The host version floor, platform support, where the model
-catalog comes from and known gaps
+A group without credentials does not appear. This plugin follows the **DSH 0.3.0 line** — the exact floor and
+ceiling live in `engines.dsh` in [package.json](package.json) and are deliberately not copied here.
+Platform support, where the model catalog comes from and known gaps
 → [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 Design notes → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); release process → [docs/PUBLISHING.md](docs/PUBLISHING.md);

@@ -36,7 +36,9 @@ function tempStore(now?: () => number): { store: WorkBuddyProbeStore; path: stri
 }
 
 /** The fallback catalog's old-form row, which declares no effort set. */
-const NO_EFFORTS = FALLBACK_WORKBUDDY_MODELS.find((model) => model.id === 'deepseek-v4-pro') as WorkBuddyModelInfo
+const NO_EFFORTS = FALLBACK_WORKBUDDY_MODELS.find(
+  (model) => model.id === 'deepseek-v4-pro',
+) as WorkBuddyModelInfo
 /** The fallback catalog's new-form row, which declares one. */
 const GLM53 = FALLBACK_WORKBUDDY_MODELS.find(
   (model) => model.id === 'glm-5.3',
@@ -78,7 +80,10 @@ describe('WorkBuddyProbeStore', () => {
 
   it('refuses a record whose fingerprint no longer matches', () => {
     const { store } = tempStore()
-    store.set('deepseek-v4-pro', store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low'], ACCOUNT))
+    store.set(
+      'deepseek-v4-pro',
+      store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low'], ACCOUNT),
+    )
     expect(store.get('deepseek-v4-pro', fingerprintModel(NO_EFFORTS), ACCOUNT)).toBeDefined()
     expect(store.get('deepseek-v4-pro', 'a-different-fingerprint', ACCOUNT)).toBeUndefined()
   })
@@ -96,7 +101,12 @@ describe('WorkBuddyProbeStore', () => {
 
   it('never stores efforts for a non-validating observation', () => {
     const { store } = tempStore()
-    const record = store.record(fingerprintModel(NO_EFFORTS), 'non-validating', ['low', 'high'], ACCOUNT)
+    const record = store.record(
+      fingerprintModel(NO_EFFORTS),
+      'non-validating',
+      ['low', 'high'],
+      ACCOUNT,
+    )
     expect(record.efforts).toEqual([])
   })
 
@@ -121,7 +131,10 @@ describe('WorkBuddyProbeStore', () => {
 
   it('reads a corrupt or foreign-version file as empty rather than throwing', () => {
     const { store, path } = tempStore()
-    store.set('deepseek-v4-pro', store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low'], ACCOUNT))
+    store.set(
+      'deepseek-v4-pro',
+      store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low'], ACCOUNT),
+    )
     expect(store.all()[ACCOUNT]).toHaveProperty('deepseek-v4-pro')
 
     // A format version this reader does not know must not be half-understood.
@@ -196,7 +209,10 @@ describe('WorkBuddyProbeService precedence', () => {
     const { store } = tempStore()
     const catalog = new WorkBuddyCatalog()
     if (options.stored === true) {
-      store.set('deepseek-v4-pro', store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low', 'high'], ACCOUNT))
+      store.set(
+        'deepseek-v4-pro',
+        store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low', 'high'], ACCOUNT),
+      )
     }
     return new WorkBuddyProbeService({
       store,
@@ -275,7 +291,10 @@ describe('recordFor: the single judgement the card and adapter share', () => {
     let now = 1_000_000
     const { store } = tempStore(() => now)
     const service = serviceFor(store)
-    store.set('deepseek-v4-pro', store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low'], ACCOUNT))
+    store.set(
+      'deepseek-v4-pro',
+      store.record(fingerprintModel(NO_EFFORTS), 'validating', ['low'], ACCOUNT),
+    )
     expect(service.recordFor('deepseek-v4-pro')?.efforts).toEqual(['low'])
 
     now += 15 * 24 * 60 * 60 * 1000

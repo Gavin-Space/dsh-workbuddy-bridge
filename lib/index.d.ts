@@ -75,6 +75,27 @@ type WorkBuddySignedOutReasonCode =
 //#region src/credential/at-rest.d.ts
 /** The four states a desktop auth document can be read as. */
 type DesktopAuthFormat = 'absent' | 'plaintext' | 'encrypted' | 'unrecognized';
+/**
+ * The Windows install locations probed in order, confirmed on WorkBuddy 5.6.2.
+ *
+ * The app ships the Electron runtime as `WorkBuddy.exe` beside its `resources/`
+ * and `locales/` directories — there is no `Electron.exe`, and the launcher is
+ * the runtime itself (it honours `ELECTRON_RUN_AS_NODE`, which is what the key
+ * helper relies on).
+ *
+ * The default location is `%LOCALAPPDATA%\Programs\WorkBuddy`, but the 5.6.2
+ * installer here put it at the drive root (`E:\WorkBuddy`), so the registry's
+ * `DisplayIcon` is consulted as well — see {@link windowsElectronCandidates}.
+ */
+/**
+ * Which WorkBuddy product a Windows discovery pass is looking for.
+ *
+ * The two products are separate installs with separate directory names and
+ * separate executable names, so "the WorkBuddy app" is ambiguous on a machine
+ * that has both. Discovery therefore runs *per product*: it never falls back
+ * from one to the other, because a CN binary can only answer for CN envelopes.
+ */
+type WorkBuddyElectronProduct = 'cn' | 'ai';
 /** The spawned helper. Separated from the provider so tests can stand it in. */
 type WorkBuddyKeyPayloadSource = () => Promise<string>;
 /**
@@ -84,14 +105,16 @@ type WorkBuddyKeyPayloadSource = () => Promise<string>;
  * `none` is the safe default: a provider that has not been told which product
  * it serves must not reach for another product's app.
  *
- * The two `*-workbuddy` kinds name a **platform strategy** — both verified live
- * against WorkBuddy 5.6.2, both only ever looking for the CN app — and each
+ * The three `*-workbuddy` kinds name a **platform strategy** — each verified
+ * live against a real install, each only ever looking for the CN app — and each
  * refuses when the running platform is not its own:
  * `macos-workbuddy` resolves the platform default and then Spotlight;
  * `windows-workbuddy` resolves the platform default and then the Uninstall
- * registry key.
+ * registry key;
+ * `linux-workbuddy` resolves the platform default only — the deb layout is one
+ * fixed path, so there is nothing to search.
  */
-type WorkBuddyElectronDiscovery = 'none' | 'macos-workbuddy' | 'windows-workbuddy' | 'windows-workbuddy-ai';
+type WorkBuddyElectronDiscovery = 'none' | 'macos-workbuddy' | 'windows-workbuddy' | 'linux-workbuddy';
 /** Seams the discovery flow runs through, so tests never spawn a process. */
 interface WorkBuddyDiscoveryTools {
   /** Candidate `.app` bundles for the CN bundle id, or a throw for an unusable tool. */
@@ -134,6 +157,14 @@ interface WorkBuddyAtRestKeyProviderOptions {
    */
   discovery?: WorkBuddyElectronDiscovery;
   /**
+   * Which product this provider serves, for the Windows layout and registry
+   * identity. Defaults to `'cn'` — the product every earlier release served —
+   * so an existing caller that says nothing keeps its behaviour. A Global
+   * (WorkBuddy AI) provider must pass `'ai'`: the two installs have different
+   * directory and executable names, and the CN executable cannot stand in.
+   */
+  product?: WorkBuddyElectronProduct;
+  /**
    * Platform default binary, consulted only when `discovery` is enabled and no
    * explicit path is configured. Injectable so tests can force the fallback
    * branch without moving the real app; `null` means "no default here".
@@ -174,6 +205,7 @@ interface WorkBuddyWindowsDiscoveryTools {
   private readonly explicitPath;
   private readonly defaultPath;
   private readonly discovery;
+  private readonly product;
   private readonly tools;
   /** Explicit `tools` means the caller owns the platform question (tests, custom hosts). */
   private readonly toolsAreInjected;
@@ -230,14 +262,32 @@ interface WorkBuddyWindowsDiscoveryTools {
    */
   private discoverMacosApp;
   /**
-   * Resolve the CN app from its Windows registration.
+   * Prove the fixed deb layout's binary is usable, then return it.
+   *
+   * There is no search: the official deb installs the runtime at
+   * {@link LINUX_ELECTRON_PATH} — one absolute path, verified on CN 5.11.8 —
+   * and resolving the name through `PATH` is explicitly wrong (a user wrapper
+   * on `/usr/local/bin` would shadow the real binary and break the `-e`
+   * invocation). What remains is the same decidable exclusion the other
+   * strategies apply: an installed-but-removed binary is "not found", never
+   * "not configured" — the strategy was chosen because Linux had a verified
+   * layout, so a missing file is a finding, not a premise.
+   */
+  private discoverLinuxApp;
+  /**
+   * Resolve this provider's product from its Windows registration.
    *
    * There is no second identity check as on macOS: the registration *is* the
    * identity — {@link windowsInstallsFromRegistry} only accepts blocks whose
-   * `DisplayName` starts with `WorkBuddy` — and the executable is a fixed name
+   * `DisplayName` names this product — and the executable is a fixed name
    * inside the registered directory. A registered directory that no longer holds
    * an executable is a decidable exclusion, the same way a Spotlight row for a
    * deleted app is.
+   *
+   * Both products may be installed side by side and register under the same
+   * `WorkBuddy` stem, so the registry query results are filtered by product
+   * before the executable is looked for: otherwise the Global app's directory
+   * would be probed for a CN executable and read as "not installed".
    */
   private discoverWindowsApp;
   private spawnPayload;
@@ -1422,7 +1472,9 @@ interface WorkBuddyAdapter {
  * public export surface (root entry, `lib/` deep imports blocked by the
  * exports map, `src/` not shipped), so hand-assembly is the only supported
  * path and every newly required field must be adopted here explicitly —
- * `modelErrors` is one such field.
+ * `modelErrors` was the first such field, `requestImageBudgetCount` the second
+ * (0.2.2-rc.5, see `REQUEST_IMAGE_BUDGETS`). 0.3.0 still exposes no public
+ * resolver, so this debt is structural rather than temporary.
  */
 declare function createWorkBuddyAdapter(options: WorkBuddyAdapterOptions): WorkBuddyAdapter;
 //#endregion

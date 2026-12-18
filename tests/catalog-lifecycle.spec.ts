@@ -266,7 +266,9 @@ describe('catalog lifecycle', () => {
     await vi.waitFor(async () => {
       expect((await ctx.llm.listModels('workbuddy')).length).toBeGreaterThan(0)
     })
-    expect((await ctx.llm.listModels('workbuddy')).map((model) => model.id)).toContain('minimax-m3.1-flash')
+    expect((await ctx.llm.listModels('workbuddy')).map((model) => model.id)).toContain(
+      'minimax-m3.1-flash',
+    )
     // The fallback roster is served immediately, so the wait above can be satisfied
     // before the first fetch even starts: wait for the attempt itself before counting
     // it (2026-10-01: a slower runner reached this line with attempts === 0).

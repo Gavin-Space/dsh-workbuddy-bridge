@@ -4,12 +4,8 @@
 # 依赖
 node_modules/
 
-# 构建产物：本仓**提交** lib/。
-#
-# 上游仓不跟踪 lib/、每次发布自己跑 build；本仓的目标不同——它是个人 GitHub
-# 仓库，用途是 `dsh plugin add github:<owner>/<repo>` 直接装，所以产物必须入库，
-# 否则 clone 下来缺 lib/index.js（package.json 的 main）而无法加载。
-# 改源码后请 `pnpm build` 并一并提交 lib/，否则仓库里的产物会落后于 src/。
+# 构建产物：不跟踪，由 `pnpm build` 产出（发布流程自己跑 build，不依赖 git 里的产物）
+lib/
 
 # 测试与覆盖率
 coverage/

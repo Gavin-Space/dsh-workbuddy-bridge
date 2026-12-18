@@ -1201,7 +1201,8 @@ export function apply(ctx: Context, refs: ConfigRefs): void {
       // built-in roster are worth replacing with a fresh fetch on the same
       // backoff.
       const stale = runtime.catalogSource !== 'live'
-      const retryDue = Date.now() - runtime.lastFetchAtMs >= credentialPollMs() * CATALOG_RETRY_SWEEPS
+      const retryDue =
+        Date.now() - runtime.lastFetchAtMs >= credentialPollMs() * CATALOG_RETRY_SWEEPS
       if (stale && retryDue) {
         await fetchCatalog(runtime, identity)
         return

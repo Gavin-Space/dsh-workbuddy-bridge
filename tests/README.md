@@ -22,6 +22,8 @@
 - electron-discovery.spec.ts
 - electron-reason-code.spec.ts
 - host-heartbeat.spec.ts
+- linux-discovery.spec.ts —— #51：Linux 上凭据文件半边早已支持（XDG），发现这半边补上 deb 固定路径
+  `/opt/WorkBuddy/workbuddy`（不走 PATH）；平台→策略映射经纯函数全平台可断言
 - locales.spec.ts —— 词条键必须有人读：删掉一个 UI 元素时它的词条会**静默留下**（键集是闭合联合，只挡住反向错误）
 - loopback.spec.ts
 - model-visibility.spec.ts
@@ -34,6 +36,8 @@
   （`resolveModelInfo` 与 `resolveCallConfig` 必须给出同一个值）
 - redlines.spec.ts —— 红线总集：平台契约（槽的 kind / 设置命名空间）、插件页样式档位（字号 / 行高 / 描边 / token）、文档里的宿主版本提示
 - shim.spec.ts
+- staged-runtime.spec.ts —— WorkBuddy 5.12 起的 Windows 分阶段布局：发现必须选 `versions\<版本>\` 下的
+  真运行时，不 spawn 根目录只剩的启动器（判据断言「实际 spawn 了哪个二进制」）
 - status-document.spec.ts —— 状态文档形状守卫的两侧：读者能处理的要放行，会在渲染期抛错的要拒绝
 - upstream.spec.ts
 - variants.spec.ts

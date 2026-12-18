@@ -32,25 +32,19 @@
 
 ## 这是衍生版
 
-本仓是 [zlZayn/dsh-workbuddy-bridge](https://github.com/zlZayn/dsh-workbuddy-bridge) **v0.5.8** 的修改版，
-并已合入上游 **v0.5.10** 的 HY4 会话提示词缓存复用（`ac83c21`，本仓版本随之标为 `0.5.10`）。
-原作者版权与 MIT 许可完整保留，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
-上游 v0.5.8 已自带国际版渠道身份头修复（`X-Trace-ID` + 四个 `X-Conversation-*`），本仓在其之上再补三处修复与一处静态清单同步：
+本仓是 [dsh-plugin-lab/dsh-workbuddy-bridge](https://github.com/dsh-plugin-lab/dsh-workbuddy-bridge) **v0.6.0** 的修改版，
+已跟进上游对 **DSH 0.3.0** 的兼容。原作者版权与 MIT 许可完整保留，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+上游 v0.6.0 已自带国际版凭据自动发现（`WorkBuddyAI.exe` / `WorkBuddyAI-app.exe`）与 HY4 会话缓存复用，本仓跟着采用上游实现；保留的衍生改动：
 
-| 问题 | 上游 v0.5.8 表现 | 本版 |
+| 问题 | 上游 v0.6.0 表现 | 本版 |
 |---|---|---|
-| 国际版版本号解析 | Windows 上读不到，目录请求 UA 回落成内置的 `5.5.2` | 从 `install-manifest.json` 读真实版本（如 `5.8.4`） |
-| 国际版凭据解密 | 只认 `WorkBuddy.exe`，国际版要么找不到二进制、要么用错产品的密钥 | 自动发现国际版自己的 `WorkBuddyAI.exe`（`windows-workbuddy-ai` 策略），无需 `WORKBUDDY_ELECTRON_BIN` |
-| 模型目录过期 | live 目录拉取成功后永不刷新，定价/促销变化（如 hy4 转收费）要重启才生效 | `CATALOG_TTL_SWEEPS = 180`，超时自动重拉 |
-| 静态兜底清单过时 | 兜底的 CN 16 / 国际版 20 项仍是旧阵容（含已下线的 `hy3`、`hy4-preview`） | 同步到 2026-12-02 live 阵容：CN 17 项、国际版 28 项，含最新计费与推理元数据 |
-| HY4 提示词缓存 | v0.5.8 每条请求新生成 `X-Conversation-ID`，缓存无法跨请求复用 | 合入上游 v0.5.10：按 DSH 会话稳定复用（`hy4std`/`hy4flash`/`hy4flash-free`，`WORKBUDDY_HY4_CACHE_AFFINITY=0` 可关） |
-
-三处修复都在 host 半边（`src/index.ts`、`src/protocol/app-version.ts`、`src/credential/`），
-**国内版请求一字节未动**；第四处仅更新静态兜底快照（`src/catalog/index.ts`），第五处来自上游 v0.5.10。细节见 [NOTICE](NOTICE)。
+| 国际版版本号解析 | Windows 上读不到，目录请求 UA 回落成内置的 `5.5.2` | 从 `install-manifest.json` 的 `appVersion` 读真实版本（如 `5.8.4`），缺失时再试 `version` 文件 |
+| 模型目录过期 | live 目录拉取成功后只在失败时重试，定价/促销变化要重启才生效 | `CATALOG_TTL_SWEEPS = 180`，超时自动重拉 |
+| 静态兜底清单过时 | 兜底仍是旧阵容 | 同步到 2026-12-02 live 阵容：CN 17 项、国际版 28 项，含最新计费与推理元数据 |
 
 ### 从 GitHub 直接安装
 
-本仓**提交了构建产物 `lib/`**，因此不需要先构建：
+本仓提交了构建产物 `lib/`，不需要先构建：
 
 ```sh
 dsh plugin --profile web add github:Gavin-Space/dsh-workbuddy-bridge
@@ -58,13 +52,6 @@ dsh web
 ```
 
 Desktop 与 TUI 把 `--profile web` 换成 `desktop` / `dsh-tui`。
-
-### 上游文档仍然适用
-
-下面的能力说明、插件页用法、推理档位设计等均未改动，可直接沿用。惟 npm / CI / Releases
-链接指向上游仓，本仓不发布 npm 包。
-
----
 
 > [!NOTE]
 > **凭据不出本机**：登录状态取自 WorkBuddy 桌面 App 自己的凭据文件，插件只在本机留一份加密副本；
@@ -166,7 +153,8 @@ WorkBuddy 接口不保证档位信息可靠——有的模型**接受** `reasoni
 
 国内版和国际版的 `hy4std`、`hy4flash`、`hy4flash-free` 默认按 DSH 会话复用提示词缓存标识。排障时，在启动宿主前设置 `WORKBUDDY_HY4_CACHE_AFFINITY=0` 可关闭此行为。
 
-无凭据的分组不显示。宿主版本下限、平台支持、模型清单从哪来与已知缺口
+无凭据的分组不显示。本插件跟的是 **DSH 0.3.0 线**（下限与上限的精确值见 [package.json](package.json) 的 `engines.dsh`，
+此处不复制会漂的值）。平台支持、模型清单从哪来与已知缺口
 → [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
 
 设计取舍 → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；发版流程 → [docs/PUBLISHING.md](docs/PUBLISHING.md)；

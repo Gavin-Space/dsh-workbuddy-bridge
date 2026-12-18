@@ -15,6 +15,7 @@
 |---|---|
 | macOS | 直接支持（读 App 自己的凭据文件） |
 | Windows | 依次探测 Local 与 Roaming AppData（实测可用） |
+| Linux | 凭据走 XDG 目录；Electron 固定取 deb 安装的 `/opt/WorkBuddy/workbuddy`（实测 5.11.8，**不走 PATH**——包装器会遮蔽真二进制），不在时按未找到处理 |
 | WSL | 优先读挂载的 Windows 用户目录 |
 
 找不到时用 `WORKBUDDY_AUTH_FILE`（国际版 `WORKBUDDY_AI_AUTH_FILE`）指定实际文件。
@@ -22,6 +23,12 @@
 桌面凭据是 at-rest 加密的，**取凭据必须用 WorkBuddy 自带的 Electron**；发现策略按平台选
 （`cnAppDiscovery()`，宿主与 CLI 共用一处），默认路径也按策略取 —— 两者混用会让一条策略
 报出另一条平台的路径。判据见根 [AGENTS.md](../AGENTS.md) 的活跃坑。
+
+**WorkBuddy 5.12 起的 Windows 安装是分阶段布局**：安装根目录的 `WorkBuddy.exe` 只剩一个
+启动器（忽略 `-e`），真正的 Electron 运行时在 `versions\<版本>\<App>-app.exe` 下（CN 与
+国际版各按自己的文件名）。发现命中 `versions\` 时自动选数值最新的可执行运行时
+（判据：[tests/staged-runtime.spec.ts](../tests/staged-runtime.spec.ts)）；没有该目录的
+旧布局行为不变。
 
 ## 模型目录来源
 

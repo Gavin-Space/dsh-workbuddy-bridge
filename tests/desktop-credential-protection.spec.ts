@@ -335,7 +335,7 @@ describe('at-rest key provider', () => {
     )
   })
 
-  it('picks the store default discovery by variant, per product', () => {
+  it('picks the store default discovery by variant, and one product at a time', () => {
     /*
      * Regression, 2026-10-03, found by the release checklist rather than by a
      * test: `WorkBuddyCredentialStore`'s default key provider used to be a bare
@@ -347,12 +347,10 @@ describe('at-rest key provider', () => {
      *
      * The rule now has one home — `atRestDiscoveryFor` — and this pins it:
      * CN (and a variantless store, which reads the CN product's default file)
-     * may look for the CN app; Global gets its own strategy, because the
-     * international install ships its own launcher (`WorkBuddyAI.exe`) and its
-     * own at-rest key — a Global unlock must never silently execute the CN
-     * app's Electron, whose key does not open that product's envelopes. On a
-     * platform without a verified international layout both strategies answer
-     * `'none'`, so this holds on macOS and Linux runners too.
+     * may look for the app; Global gets `aiAppDiscovery()`, which is Windows-only
+     * (issue #44). A Global unlock must still never silently execute the CN app's
+     * Electron, and `aiAppDiscovery()` is what guarantees that: off Windows it
+     * answers `'none'`, because the only strategy there is a CN bundle-id search.
      */
     expect(atRestDiscoveryFor(CN_VARIANT)).toBe(cnAppDiscovery())
     expect(atRestDiscoveryFor(AI_VARIANT)).toBe(aiAppDiscovery())

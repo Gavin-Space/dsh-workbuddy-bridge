@@ -25,9 +25,9 @@
  */
 
 import { execFile } from 'node:child_process'
-import { accessSync, constants, realpathSync, statSync } from 'node:fs'
+import { accessSync, constants, readdirSync, realpathSync, statSync } from 'node:fs'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { WorkBuddySignedOutReasonCode } from '../shared/paths.ts'
 
 /** The four states a desktop auth document can be read as. */
@@ -38,6 +38,20 @@ export const WORKBUDDY_ELECTRON_BIN_ENV = 'WORKBUDDY_ELECTRON_BIN'
 
 /** Platform-default Electron binary, confirmed only on macOS (5.6.2). */
 const MACOS_ELECTRON_PATH = '/Applications/WorkBuddy.app/Contents/MacOS/Electron'
+
+/**
+ * Platform-default Electron binary on Linux, confirmed on CN WorkBuddy 5.11.8
+ * (the official deb; issue #51).
+ *
+ * The deb installs the runtime at this one fixed path — `dpkg -L workbuddy`,
+ * the `.desktop` `Exec=` line and the `/usr/bin` alternatives chain agree on
+ * it — so like macOS this is a constant and there is nothing to search. It must
+ * never be resolved through `PATH`: a user launcher wrapper (`/usr/local/bin/
+ * workbuddy`, common on Crostini where the app needs extra graphics flags)
+ * shadows the real binary and would inject app flags into the helper's `-e`
+ * invocation.
+ */
+const LINUX_ELECTRON_PATH = '/opt/WorkBuddy/workbuddy'
 
 /**
  * The Windows install locations probed in order, confirmed on WorkBuddy 5.6.2.
@@ -52,22 +66,99 @@ const MACOS_ELECTRON_PATH = '/Applications/WorkBuddy.app/Contents/MacOS/Electron
  * `DisplayIcon` is consulted as well — see {@link windowsElectronCandidates}.
  */
 /**
- * The Electron runtime as the Windows installer ships it — there is no
- * `Electron.exe`.
+ * Which WorkBuddy product a Windows discovery pass is looking for.
  *
- * The two products ship different launcher names: the CN app's is
- * `WorkBuddy.exe`, the international app's is `WorkBuddyAI.exe` (read from the
- * international install's own `resources/install-manifest.json`, whose file
- * list names `WorkBuddyAI.exe` at the root). Using the CN name for the
- * international app resolves to a binary that either does not exist or belongs
- * to the other product, and the at-rest key it returns does not open that
- * product's envelopes.
+ * The two products are separate installs with separate directory names and
+ * separate executable names, so "the WorkBuddy app" is ambiguous on a machine
+ * that has both. Discovery therefore runs *per product*: it never falls back
+ * from one to the other, because a CN binary can only answer for CN envelopes.
  */
-const WINDOWS_ELECTRON_FILENAME = 'WorkBuddy.exe'
-const WINDOWS_ELECTRON_FILENAME_AI = 'WorkBuddyAI.exe'
+export type WorkBuddyElectronProduct = 'cn' | 'ai'
 
-/** Where the 5.6.2 installer puts the app unless the user picks another drive. */
-const WINDOWS_LOCAL_PROGRAM_SUFFIX = ['Programs', 'WorkBuddy', WINDOWS_ELECTRON_FILENAME] as const
+/**
+ * The Electron runtime each Windows installer ships, keyed by product.
+ *
+ * Both are the runtime itself — there is no `Electron.exe`, and the launcher is
+ * the runtime (it honours `ELECTRON_RUN_AS_NODE`, which is what the key helper
+ * relies on).
+ *
+ * The Global app is `WorkBuddyAI.exe` inside `Programs\\WorkBuddyAI` — no space,
+ * and *not* `Programs\\WorkBuddy`, which is the CN layout. Verified against
+ * WorkBuddy AI 5.11.4; the CN name is the 5.6.2 one.
+ */
+const WINDOWS_ELECTRON_FILENAME: Readonly<Record<WorkBuddyElectronProduct, string>> = {
+  cn: 'WorkBuddy.exe',
+  ai: 'WorkBuddyAI.exe',
+}
+
+/** Where each Windows installer puts the app unless the user picks another drive. */
+const WINDOWS_LOCAL_PROGRAM_SUFFIX: Readonly<Record<WorkBuddyElectronProduct, readonly string[]>> =
+  {
+    cn: ['Programs', 'WorkBuddy', 'WorkBuddy.exe'],
+    ai: ['Programs', 'WorkBuddyAI', 'WorkBuddyAI.exe'],
+  }
+
+/**
+ * The directory a staged Windows install keeps its per-version runtimes in.
+ *
+ * WorkBuddy 5.12 replaced the single-binary layout with a staged one: the
+ * documented path now holds a small activation launcher, and each installed
+ * version's runtime lives under `<root>\versions\<version>\` (verified against
+ * CN 5.12.1, where `<root>\WorkBuddy.exe` is 544 KB and the runtime beside it
+ * is 195 MB). The launcher only prints activation lines and never runs `-e`,
+ * so the key helper must spawn the staged runtime instead.
+ */
+const WINDOWS_STAGED_DIRECTORY = 'versions'
+
+/** The runtime filename inside a staged version directory, keyed by product. */
+const WINDOWS_STAGED_APP_FILENAME: Readonly<Record<WorkBuddyElectronProduct, string>> = {
+  cn: 'WorkBuddy-app.exe',
+  ai: 'WorkBuddyAI-app.exe',
+}
+
+/**
+ * The newest usable runtime of a staged Windows install, or `undefined`.
+ *
+ * Version directory names are compared numerically so `5.12.10` outranks
+ * `5.12.9`; an unparsable name is skipped rather than guessed at. Choosing the
+ * newest matters because an upgrade leaves the previous version directory
+ * behind, and an older runtime may predate the staged layout entirely.
+ */
+function stagedWindowsRuntime(root: string, product: WorkBuddyElectronProduct): string | undefined {
+  const stagedRoot = join(root, WINDOWS_STAGED_DIRECTORY)
+  let names: string[]
+  try {
+    names = readdirSync(stagedRoot)
+  } catch {
+    // No staged layout: an installation that predates 5.12.
+    return undefined
+  }
+  const ranked = names
+    .map((name) => ({
+      name,
+      segments: name.split('.').map((part) => Number.parseInt(part, 10)),
+    }))
+    .filter(
+      ({ segments }) =>
+        segments.length > 0 && segments.every((segment) => Number.isFinite(segment)),
+    )
+    .sort((left, right) => compareVersionSegments(right.segments, left.segments))
+  for (const { name } of ranked) {
+    const candidate = join(stagedRoot, name, WINDOWS_STAGED_APP_FILENAME[product])
+    if (isExecutable(candidate)) return candidate
+  }
+  return undefined
+}
+
+/** Compare dotted version segments numerically, padding the shorter side with 0. */
+function compareVersionSegments(left: readonly number[], right: readonly number[]): number {
+  const length = Math.max(left.length, right.length)
+  for (let index = 0; index < length; index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  return 0
+}
 
 /**
  * The Electron binary one discovery strategy expects at its default location, or
@@ -85,19 +176,15 @@ const WINDOWS_LOCAL_PROGRAM_SUFFIX = ['Programs', 'WorkBuddy', WINDOWS_ELECTRON_
  */
 export function defaultWorkBuddyElectronPath(
   discovery: WorkBuddyElectronDiscovery = 'none',
+  product: WorkBuddyElectronProduct = 'cn',
 ): string | undefined {
   if (discovery === 'macos-workbuddy' && process.platform === 'darwin') return MACOS_ELECTRON_PATH
-  if (process.platform !== 'win32') return undefined
-  const localAppData = process.env['LOCALAPPDATA']?.trim()
-  if (localAppData === undefined || localAppData === '') return undefined
-  if (discovery === 'windows-workbuddy') {
-    return join(localAppData, ...WINDOWS_LOCAL_PROGRAM_SUFFIX)
-  }
-  if (discovery === 'windows-workbuddy-ai') {
-    // The international installer's default root. `%LOCALAPPDATA%\Programs\WorkBuddyAI`
-    // is the per-user location the international installer writes; the
-    // machine-wide root is covered by the registry discovery.
-    return join(localAppData, 'Programs', 'WorkBuddyAI', WINDOWS_ELECTRON_FILENAME_AI)
+  if (discovery === 'linux-workbuddy' && process.platform === 'linux') return LINUX_ELECTRON_PATH
+  if (discovery === 'windows-workbuddy' && process.platform === 'win32') {
+    const localAppData = process.env['LOCALAPPDATA']?.trim()
+    if (localAppData !== undefined && localAppData !== '') {
+      return join(localAppData, ...WINDOWS_LOCAL_PROGRAM_SUFFIX[product])
+    }
   }
   return undefined
 }
@@ -390,44 +477,59 @@ export type WorkBuddyKeyPayloadSource = () => Promise<string>
  * `none` is the safe default: a provider that has not been told which product
  * it serves must not reach for another product's app.
  *
- * The two `*-workbuddy` kinds name a **platform strategy** — both verified live
- * against WorkBuddy 5.6.2, both only ever looking for the CN app — and each
+ * The three `*-workbuddy` kinds name a **platform strategy** — each verified
+ * live against a real install, each only ever looking for the CN app — and each
  * refuses when the running platform is not its own:
  * `macos-workbuddy` resolves the platform default and then Spotlight;
  * `windows-workbuddy` resolves the platform default and then the Uninstall
- * registry key.
+ * registry key;
+ * `linux-workbuddy` resolves the platform default only — the deb layout is one
+ * fixed path, so there is nothing to search.
  */
 export type WorkBuddyElectronDiscovery =
-  | 'none'
-  | 'macos-workbuddy'
-  | 'windows-workbuddy'
-  | 'windows-workbuddy-ai'
+  'none' | 'macos-workbuddy' | 'windows-workbuddy' | 'linux-workbuddy'
 
 /**
  * The strategy the CN app may use on this platform.
  *
- * Both macOS and Windows have a verified WorkBuddy 5.6.2 layout; anything else
- * gets `none`, which reads as "not configured" rather than "we searched and
- * failed". Lives here — beside the strategies it chooses between — so the plugin
- * host and the CLI cannot drift apart on it, which they did once already.
+ * macOS, Windows and Linux each have a verified install layout (5.6.2, 5.6.2
+ * and 5.11.8 respectively); anything else gets `none`, which reads as "not
+ * configured" rather than "we searched and failed". Lives here — beside the
+ * strategies it chooses between — so the plugin host and the CLI cannot drift
+ * apart on it, which they did once already.
  */
 export function cnAppDiscovery(): WorkBuddyElectronDiscovery {
-  if (process.platform === 'darwin') return 'macos-workbuddy'
-  if (process.platform === 'win32') return 'windows-workbuddy'
+  return cnAppDiscoveryFor(process.platform)
+}
+
+/**
+ * {@link cnAppDiscovery} as a pure function of the platform.
+ *
+ * Exported for tests: the platform is a parameter here, so the whole mapping is
+ * decidable on any machine — a test does not need to *be* on Linux to assert
+ * what Linux answers (`vi.stubEnv` cannot stub `process.platform` on the
+ * current Node/vitest combination).
+ */
+export function cnAppDiscoveryFor(platform: NodeJS.Platform): WorkBuddyElectronDiscovery {
+  if (platform === 'darwin') return 'macos-workbuddy'
+  if (platform === 'win32') return 'windows-workbuddy'
+  if (platform === 'linux') return 'linux-workbuddy'
   return 'none'
 }
 
 /**
- * The strategy the **international** app may use on this platform.
+ * The strategy the Global (WorkBuddy AI) app may use on this platform.
  *
- * Windows resolves its own default root and registry entries; macOS is left at
- * `none` because this round has no verified international bundle layout to
- * search with, and guessing would spawn the CN app's binary — which is exactly
- * the failure {@link atRestDiscoveryFor} warns about. An explicit
- * `WORKBUDDY_ELECTRON_BIN` still overrides either.
+ * Windows only, and deliberately narrower than {@link cnAppDiscovery}: the
+ * Uninstall registration names the product, so a Global search can prove it is
+ * looking at the Global install instead of borrowing the CN one. The macOS
+ * lookup is a Spotlight search for the *CN* bundle id, which has no verified
+ * Global counterpart — a Global provider keeps `'none'` there rather than
+ * executing the other product's binary. An explicit `WORKBUDDY_ELECTRON_BIN`
+ * still works on every platform.
  */
 export function aiAppDiscovery(): WorkBuddyElectronDiscovery {
-  if (process.platform === 'win32') return 'windows-workbuddy-ai'
+  if (process.platform === 'win32') return 'windows-workbuddy'
   return 'none'
 }
 
@@ -504,6 +606,14 @@ export interface WorkBuddyAtRestKeyProviderOptions {
    */
   discovery?: WorkBuddyElectronDiscovery
   /**
+   * Which product this provider serves, for the Windows layout and registry
+   * identity. Defaults to `'cn'` — the product every earlier release served —
+   * so an existing caller that says nothing keeps its behaviour. A Global
+   * (WorkBuddy AI) provider must pass `'ai'`: the two installs have different
+   * directory and executable names, and the CN executable cannot stand in.
+   */
+  product?: WorkBuddyElectronProduct
+  /**
    * Platform default binary, consulted only when `discovery` is enabled and no
    * explicit path is configured. Injectable so tests can force the fallback
    * branch without moving the real app; `null` means "no default here".
@@ -546,6 +656,30 @@ export interface WorkBuddyWindowsDiscoveryTools {
 }
 
 /**
+ * Whether a registration's `DisplayName` belongs to the product being searched.
+ *
+ * The two products register as `WorkBuddy <version>` and `WorkBuddy AI <version>`
+ * on the same machine, so the CN prefix match would also accept the Global entry
+ * — and then `join(root, 'WorkBuddy.exe')` would simply miss, turning a
+ * *decidable* "wrong product" into a misleading "not installed". Matching the
+ * product exactly keeps each variant's answer about its own app.
+ *
+ * A name that carries a trailing qualifier is not the app: "WorkBuddy AI Helper"
+ * and "WorkBuddyUninstall" both fail the version/end boundary, so a component of
+ * the product can never be read as the product itself.
+ */
+function matchesProduct(displayName: string, product: WorkBuddyElectronProduct): boolean {
+  const appName = product === 'ai' ? 'WorkBuddy AI' : 'WorkBuddy'
+  if (!displayName.startsWith(appName)) return false
+  // What follows the product name must be a version or nothing at all. A plain
+  // prefix test is not enough: `WorkBuddy AI 5.11.4` starts with `WorkBuddy`,
+  // so a CN search would claim the Global installation, and `WorkBuddyUninstall`
+  // would pose as the app itself.
+  const rest = displayName.slice(appName.length)
+  return rest === '' || /^\s+\d/u.test(rest)
+}
+
+/**
  * Install directories named by one `reg query` dump, in listing order.
  *
  * `reg query <hive> /s /f WorkBuddy` prints one block per matching key: a
@@ -563,13 +697,16 @@ export interface WorkBuddyWindowsDiscoveryTools {
  * Exported for tests: the flow's whole decision surface is here, so it can be
  * exercised without running `reg.exe`.
  */
-export function windowsInstallsFromRegistry(output: string): string[] {
+export function windowsInstallsFromRegistry(
+  output: string,
+  product: WorkBuddyElectronProduct = 'cn',
+): string[] {
   const roots: string[] = []
   let name: string | undefined
   let icon: string | undefined
   let location: string | undefined
   const flush = (): void => {
-    if (name !== undefined && /^WorkBuddy\b/u.test(name)) {
+    if (name !== undefined && matchesProduct(name, product)) {
       const root = iconRootOf(icon) ?? locationRootOf(location)
       if (root !== undefined && !roots.includes(root)) roots.push(root)
     }
@@ -646,7 +783,9 @@ function locationRootOf(value: string | undefined): string | undefined {
  * read as "not installed". A hive that simply holds no WorkBuddy entry is a
  * normal empty result: `reg` reports that with exit code 1 and empty stdout.
  */
-export function workBuddyWindowsDiscoveryTools(): WorkBuddyWindowsDiscoveryTools {
+export function workBuddyWindowsDiscoveryTools(
+  product: WorkBuddyElectronProduct = 'cn',
+): WorkBuddyWindowsDiscoveryTools {
   return {
     findInstallRoots: async (signal) => {
       const found: string[] = []
@@ -688,7 +827,7 @@ export function workBuddyWindowsDiscoveryTools(): WorkBuddyWindowsDiscoveryTools
             },
           )
         })
-        found.push(...windowsInstallsFromRegistry(output))
+        found.push(...windowsInstallsFromRegistry(output, product))
       }
       return found
     },
@@ -821,6 +960,7 @@ export function workBuddyDiscoveryTools(): WorkBuddyDiscoveryTools {
   private readonly explicitPath: string | undefined
   private readonly defaultPath: string | undefined
   private readonly discovery: WorkBuddyElectronDiscovery
+  private readonly product: WorkBuddyElectronProduct
   private readonly tools: WorkBuddyDiscoveryTools
   /** Explicit `tools` means the caller owns the platform question (tests, custom hosts). */
   private readonly toolsAreInjected: boolean
@@ -848,13 +988,14 @@ export function workBuddyDiscoveryTools(): WorkBuddyDiscoveryTools {
     // an error, not an invitation to go looking for another app.
     this.explicitPath = options.electronPath ?? envPath
     this.discovery = options.discovery ?? 'none'
+    this.product = options.product ?? 'cn'
     this.defaultPath =
       options.defaultElectronPath === undefined
-        ? defaultWorkBuddyElectronPath(this.discovery)
+        ? defaultWorkBuddyElectronPath(this.discovery, this.product)
         : (options.defaultElectronPath ?? undefined)
     this.tools = options.tools ?? workBuddyDiscoveryTools()
     this.toolsAreInjected = options.tools !== undefined
-    this.windowsTools = options.windowsTools ?? workBuddyWindowsDiscoveryTools()
+    this.windowsTools = options.windowsTools ?? workBuddyWindowsDiscoveryTools(this.product)
     this.windowsToolsAreInjected = options.windowsTools !== undefined
     this.discoveryBudgetMs = options.discoveryBudgetMs ?? WORKBUDDY_DISCOVERY_BUDGET_MS
     this.timeoutMs = options.timeoutMs ?? 10_000
@@ -955,7 +1096,15 @@ export function workBuddyDiscoveryTools(): WorkBuddyDiscoveryTools {
     }
     // The default path is the ordinary case and costs one stat; discovery is
     // reserved for the installations the default misses.
-    if (this.defaultPath !== undefined && isExecutable(this.defaultPath)) return this.defaultPath
+    if (this.defaultPath !== undefined && isExecutable(this.defaultPath)) {
+      // An install at the documented location can still be staged (5.12+),
+      // where that path is the launcher and the runtime sits under `versions/`.
+      const staged =
+        this.discovery === 'windows-workbuddy'
+          ? stagedWindowsRuntime(dirname(this.defaultPath), this.product)
+          : undefined
+      return staged ?? this.defaultPath
+    }
     // A previously discovered path is re-checked rather than trusted: the app
     // may have been moved or removed since, and a stale path must not win.
     if (this.discoveredPath !== undefined) {
@@ -963,9 +1112,11 @@ export function workBuddyDiscoveryTools(): WorkBuddyDiscoveryTools {
       this.discoveredPath = undefined
     }
     const found =
-      this.discovery === 'windows-workbuddy' || this.discovery === 'windows-workbuddy-ai'
+      this.discovery === 'windows-workbuddy'
         ? await this.discoverWindowsApp()
-        : await this.discoverMacosApp()
+        : this.discovery === 'linux-workbuddy'
+          ? await this.discoverLinuxApp()
+          : await this.discoverMacosApp()
     this.discoveredPath = found
     return found
   }
@@ -1091,14 +1242,41 @@ export function workBuddyDiscoveryTools(): WorkBuddyDiscoveryTools {
   }
 
   /**
-   * Resolve the CN app from its Windows registration.
+   * Prove the fixed deb layout's binary is usable, then return it.
+   *
+   * There is no search: the official deb installs the runtime at
+   * {@link LINUX_ELECTRON_PATH} — one absolute path, verified on CN 5.11.8 —
+   * and resolving the name through `PATH` is explicitly wrong (a user wrapper
+   * on `/usr/local/bin` would shadow the real binary and break the `-e`
+   * invocation). What remains is the same decidable exclusion the other
+   * strategies apply: an installed-but-removed binary is "not found", never
+   * "not configured" — the strategy was chosen because Linux had a verified
+   * layout, so a missing file is a finding, not a premise.
+   */
+  private async discoverLinuxApp(): Promise<string> {
+    if (isExecutable(LINUX_ELECTRON_PATH)) return LINUX_ELECTRON_PATH
+    throw new WorkBuddyElectronPathError(
+      'electron-binary-not-found',
+      `no WorkBuddy application was found at ${LINUX_ELECTRON_PATH};` +
+        ` if WorkBuddy is installed elsewhere, set ${WORKBUDDY_ELECTRON_BIN_ENV}` +
+        ` to the app's Electron binary`,
+    )
+  }
+
+  /**
+   * Resolve this provider's product from its Windows registration.
    *
    * There is no second identity check as on macOS: the registration *is* the
    * identity — {@link windowsInstallsFromRegistry} only accepts blocks whose
-   * `DisplayName` starts with `WorkBuddy` — and the executable is a fixed name
+   * `DisplayName` names this product — and the executable is a fixed name
    * inside the registered directory. A registered directory that no longer holds
    * an executable is a decidable exclusion, the same way a Spotlight row for a
    * deleted app is.
+   *
+   * Both products may be installed side by side and register under the same
+   * `WorkBuddy` stem, so the registry query results are filtered by product
+   * before the executable is looked for: otherwise the Global app's directory
+   * would be probed for a CN executable and read as "not installed".
    */
   private async discoverWindowsApp(): Promise<string> {
     if (process.platform !== 'win32' && !this.windowsToolsAreInjected) {
@@ -1108,13 +1286,6 @@ export function workBuddyDiscoveryTools(): WorkBuddyDiscoveryTools {
           ` set ${WORKBUDDY_ELECTRON_BIN_ENV} to the app's Electron binary`,
       )
     }
-    // The international app ships a differently named launcher; picking the
-    // filename by strategy is what keeps one product's key helper from being
-    // run against the other product's envelopes.
-    const filename =
-      this.discovery === 'windows-workbuddy-ai'
-        ? WINDOWS_ELECTRON_FILENAME_AI
-        : WINDOWS_ELECTRON_FILENAME
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.discoveryBudgetMs)
     try {
@@ -1126,7 +1297,12 @@ export function workBuddyDiscoveryTools(): WorkBuddyDiscoveryTools {
       }
       const seen = new Map<string, string>()
       for (const root of roots) {
-        const electronPath = join(root, filename)
+        // A staged install (5.12+) keeps the launcher at the documented path
+        // and the runtime under `versions/`; prefer the runtime, because the
+        // launcher does not execute `-e`.
+        const electronPath =
+          stagedWindowsRuntime(root, this.product) ??
+          join(root, WINDOWS_ELECTRON_FILENAME[this.product])
         if (!isExecutable(electronPath)) continue
         let identity: string
         try {

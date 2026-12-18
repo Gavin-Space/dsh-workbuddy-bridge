@@ -36,7 +36,8 @@
 - 装依赖：`pnpm install --config.node-linker=hoisted`
 - 全量检查（**顺序固定，build 必须在 test 之前**）：`tsc --noEmit` → `tsdown`（重建 `lib/`）→ `vitest run`
   - [tests/version.spec.ts](tests/version.spec.ts) 断言 `lib/` 产物里的版本与包一致，先跑测试会红（刻意设计）
-  - 上面三步就是 `pnpm check`；CI 的 Test 步带覆盖率门槛：`pnpm exec vitest run --coverage`（阈值与 include / exclude 见 [vitest.config.ts](vitest.config.ts)）
+  - `pnpm check` 跑的是 **CI 的全部步骤 + `check:release`**（红线「`pnpm run check` 覆盖 CI 的每一步」钉着）；
+    CI 的 Test 步另带覆盖率门槛：`pnpm exec vitest run --coverage`（阈值与 include / exclude 见 [vitest.config.ts](vitest.config.ts)）
 - `node_modules/.bin` 为空时按直接路径跑：`node node_modules/typescript/bin/tsc --noEmit`、`node node_modules/tsdown/dist/run.mjs`、`node node_modules/vitest/vitest.mjs run`
 - 链接校验：`python <maintenance-flow>/check-markdown-links.py <本仓> --fragments --refs` —— 本仓不自带脚本，用维护者 skill 目录里那份；[ci.yml](.github/workflows/ci.yml) 不跑这一条，改完文档手工跑
 - 换行校验：`git diff --check` —— 与链接校验一样本仓不带脚本、改完文档手工跑
@@ -76,6 +77,13 @@
   「hides the group when the credential disappears…」清理临时目录时删不掉
   `.workbuddy-host-heartbeat.json`，子进程句柄还没释放。撞到就重跑，别当成自己的改动有问题。
   根因在清理逻辑：应改成删除失败重试、或先等句柄释放再删目录。
+- [ ] **`macos` 格的「切账号 + 刷新失败」偶发红（见过一次，未定位）**：`tests/catalog-lifecycle.spec.ts` 的
+  「stops serving the old account after a switch even when the refresh fails…」断言
+  `expected [ 'acct-a-model' ] to not include 'acct-a-model'` —— 切到 B、刷新失败后 A 的模型仍在服务。
+  2026-11-13 一次 `main` 推送里 **ubuntu 与 windows 同跑都绿、只有 macos 红**，`gh run rerun --failed` 后绿，
+  所以更像**慢机器上的时序**而不是逻辑错（那条用例靠 `vi.waitFor` 等目录切换，且与 sweep 的重试同场竞争）。
+  **撞到先重跑**，别当成自己改动的问题；但如果它第二次出现，就不再是 flaky —— 那说明「刷新失败后仍服务旧账号」
+  真的是个竞态，要按缺陷查（判据本身是该仓 reviewer 提的第二条发现，不是可放松的断言）。
 
 ## 活跃坑
 
@@ -200,12 +208,16 @@
   （`DSH` / `宿主` / `Harness`）又出现 `package.json` 里那个下限值、而该段没点出处也没标历史 → 打一条 warning 给人判一眼。
   写历史陈述请用仓库陈词（`先例` / `当时` / `历史` / `X 起`）；判据与替代方案见
   [.agents/notes/2026-10-01-live-doc-host-version-guard.md](.agents/notes/2026-10-01-live-doc-host-version-guard.md)
-- **katex 的 low 告警（GHSA-238p-pmpm-9mq7）消不掉，修复方是宿主包**：本仓直接依赖那份 katex 已是 `^0.18.2`
-  （锁里 0.18.10），残留的 vulnerable 实例挂在 `micromark-extension-math@3.1.0` 上（pnpm 快照精确钉死 `katex: 0.16.47`，
-  上游 registry 声明 `^0.16.0` 且**无更新版本可升**）。它**不是死依赖**——`@deepseek-ai/dsh-client-ui-primitives`
-  的 manifest `dependencies: null`，却在 `lib/index.js` 运行时 import 它，本仓 devDependencies 声明它正是替宿主包补位。
+- **katex 的 low 告警（GHSA-238p-pmpm-9mq7）消不掉，修复方是宿主包或上游**：本仓直接依赖那份 katex
+  已经是修好之后的版本（区间见 [package.json](package.json)；`pnpm audit` 里它不再是被点名的那个实例），
+  残留的 vulnerable 实例挂在 `micromark-extension-math` 上 —— 该上游**精确钉死**一个更老的 katex，
+  而它自己的 registry 声明就是那么窄、**没有更新的版本可升**。所以这条告警的修复方不在本仓。
+  那个直接依赖**不是死依赖** —— `@deepseek-ai/dsh-client-ui-primitives` 的 manifest 里没有 katex，
+  却在运行时 import 它，本仓 devDependencies 声明它正是替宿主包补位。
   **实测 `pnpm remove` 会打断宿主包**（3 个 browser 测试红）；`pnpm.overrides` 会把兼容性责任转到本仓，不值。
   正确修复方是宿主包声明缺失的依赖，或上游发新版。
+  连带一条：**抬这个直接依赖的版本时要重跑 `tests/browser/`** —— 补位关系的成立与否只在那里看得见
+  （2026-11-13 由 0.18 抬到 0.19 时验过：`renderToString` 仍在，browser lane 66 passed）。
 
 ## 文档网络与自更新
 
