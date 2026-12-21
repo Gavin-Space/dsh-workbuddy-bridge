@@ -155,6 +155,18 @@ export type WorkBuddyChatResult =
  */
 const GATE_RETRY_DELAYS_MS = [400, 1200] as const
 
+/**
+ * Delays before retrying a billing read that failed at the transport edge.
+ *
+ * The international gateway's openresty edge occasionally answers an otherwise
+ * valid request with a bare `401 Authorization Required` HTML page (observed
+ * 2026-12-21 on `/v2/billing/meter/get-user-resource`). The same request with
+ * the same credential answers 200 a moment later, so the credit read must not
+ * turn that transient edge hiccup into a card error. Two short steps cover the
+ * window; a genuine 401 (expired refresh) still fails after the budget.
+ */
+const CREDIT_RETRY_DELAYS_MS = [400, 1200] as const
+
 /** Abortable delay: a cancelled turn must not keep retrying. */
 async function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
   if (signal?.aborted === true) return
@@ -900,27 +912,63 @@ interface Envelope {
   document: Record<string, unknown>
 }
 
-async function readEnvelope(response: Response): Promise<Envelope> {
-  const text = await response.text()
+function parseEnvelopeText(text: string, status: number): Envelope {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new Error(
-      `workbuddy upstream returned non-JSON (http ${response.status}): ${text.slice(0, 160)}`,
-    )
+    throw new Error(`workbuddy upstream returned non-JSON (http ${status}): ${text.slice(0, 160)}`)
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`workbuddy upstream returned an unexpected document (http ${response.status})`)
+    throw new Error(`workbuddy upstream returned an unexpected document (http ${status})`)
   }
   const document = parsed as Record<string, unknown>
-  const envelope: Envelope = {
+  return {
     code: typeof document['code'] === 'number' ? document['code'] : 0,
     msg: typeof document['msg'] === 'string' ? document['msg'] : '',
     data: 'data' in document ? document['data'] : undefined,
     document,
   }
-  return envelope
+}
+
+async function readEnvelope(response: Response): Promise<Envelope> {
+  return parseEnvelopeText(await response.text(), response.status)
+}
+
+/** Replay one POST with the same method, headers and body after a transient edge failure. */
+async function replayPost(response: Response, init: RequestInit): Promise<Response> {
+  return await fetch(response.url, init)
+}
+
+/**
+ * Read a billing envelope, retrying the transport-shaped failures that the
+ * international gateway's openresty edge occasionally produces.
+ *
+ * Observed 2026-12-21: a valid credits request got a bare `401 Authorization
+ * Required` HTML page back; the same credential and body succeeded a moment
+ * later. Surfacing that page verbatim into the card as "积分查询失败" is both
+ * noisy and misleading. Only a non-ok status with a non-JSON body is retried —
+ * a parseable JSON envelope (even with an error code) is returned as-is so the
+ * precise business diagnostics stay intact.
+ */
+async function readBillingEnvelope(
+  first: Response,
+  replayInit: () => RequestInit,
+): Promise<{ envelope: Envelope; status: number; ok: boolean }> {
+  let response = first
+  let text = await response.text()
+  for (let attempt = 1; attempt <= CREDIT_RETRY_DELAYS_MS.length; attempt++) {
+    const transient = !response.ok && !/^\s*[{[]/.test(text)
+    if (!transient) break
+    await sleep(CREDIT_RETRY_DELAYS_MS[attempt - 1]!, undefined)
+    response = await replayPost(response, replayInit())
+    text = await response.text()
+  }
+  return {
+    envelope: parseEnvelopeText(text, response.status),
+    status: response.status,
+    ok: response.ok,
+  }
 }
 
 /** Fail an envelope whose business code is non-zero, classified like HTTP errors. */
@@ -1315,21 +1363,30 @@ export class WorkBuddyUpstreamClient {
         date.getMinutes().toString().padStart(2, '0'),
         date.getSeconds().toString().padStart(2, '0'),
       ].join(':')
-    const response = await fetch(`${billingBase(credential)}/v2/billing/meter/get-user-resource`, {
+    const url = `${billingBase(credential)}/v2/billing/meter/get-user-resource`
+    const headers = billingHeaders(credential)
+    const body = JSON.stringify({
+      PageNumber: 1,
+      PageSize: 100,
+      ProductCode: 'p_tcaca',
+      Status: [0, 3],
+      PackageEndTimeRangeBegin: format(now),
+      PackageEndTimeRangeEnd: format(new Date(now.getTime() + 365 * 101 * 24 * 3600 * 1000)),
+    })
+    const init = (): RequestInit => ({
       method: 'POST',
-      headers: billingHeaders(credential),
-      body: JSON.stringify({
-        PageNumber: 1,
-        PageSize: 100,
-        ProductCode: 'p_tcaca',
-        Status: [0, 3],
-        PackageEndTimeRangeBegin: format(now),
-        PackageEndTimeRangeEnd: format(new Date(now.getTime() + 365 * 101 * 24 * 3600 * 1000)),
-      }),
+      headers,
+      body,
       signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
     })
-    const envelope = await readEnvelope(response)
-    if (!response.ok || envelope.code !== 0) throw envelopeError(response.status, envelope)
+    const response = await fetch(url, init())
+    const { envelope, status, ok } = await readBillingEnvelope(response, () => ({
+      method: 'POST',
+      headers,
+      body,
+      signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
+    }))
+    if (!ok || envelope.code !== 0) throw envelopeError(status, envelope)
     const responseWrapper =
       typeof envelope.data === 'object' && envelope.data !== null
         ? (envelope.data as Record<string, unknown>)
@@ -1387,14 +1444,17 @@ export class WorkBuddyUpstreamClient {
    * response body may describe the account's usage.
    */
   private async fetchEnterpriseCredits(credential: WorkBuddyCredential): Promise<WorkBuddyCredits> {
-    const response = await fetch(`${CN_BILLING_BASE}/v2/billing/meter/get-enterprise-user-usage`, {
+    const url = `${CN_BILLING_BASE}/v2/billing/meter/get-enterprise-user-usage`
+    const headers = billingHeaders(credential)
+    const init = (): RequestInit => ({
       method: 'POST',
-      headers: billingHeaders(credential),
-      body: JSON.stringify({}),
+      headers,
+      body: '{}',
       signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
     })
-    const envelope = await readEnvelope(response)
-    if (!response.ok || envelope.code !== 0) throw envelopeError(response.status, envelope)
+    const response = await fetch(url, init())
+    const { envelope, status, ok } = await readBillingEnvelope(response, init)
+    if (!ok || envelope.code !== 0) throw envelopeError(status, envelope)
     // The official reader accepts the payload at `data.data`, `data`, or the
     // envelope itself; the observed CN answer puts the fields at `data`.
     const sources: Record<string, unknown>[] = []

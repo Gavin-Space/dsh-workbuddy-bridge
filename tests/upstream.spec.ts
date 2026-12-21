@@ -441,6 +441,46 @@ describe('WorkBuddyUpstreamClient.fetchCredits', () => {
 
     await expect(new WorkBuddyUpstreamClient().fetchCredits(CREDENTIAL)).rejects.toThrow(/non-JSON/)
   })
+
+  it('retries a transient openresty 401 HTML page and keeps the successful credits', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(fakeResponse('<html>401 Authorization Required</html>', false, 401))
+      .mockResolvedValueOnce(
+        fakeResponse(
+          billingEnvelope([{ PackageName: 'pkg', CycleCapacitySize: 50, CycleCapacityRemain: 25 }]),
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const credits = await new WorkBuddyUpstreamClient().fetchCredits(CREDENTIAL)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(credits.total).toBe(25)
+  })
+
+  it('retries a transient 401 up to the budget, then reports the final non-JSON failure', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(fakeResponse('<html>401 Authorization Required</html>', false, 401))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(new WorkBuddyUpstreamClient().fetchCredits(CREDENTIAL)).rejects.toThrow(/non-JSON/)
+    // Initial request + two retries (CREDIT_RETRY_DELAYS_MS has two entries).
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not retry a non-ok JSON envelope (business error diagnostics stay intact)', async () => {
+    const fetchMock = vi.fn(async () =>
+      fakeResponse(JSON.stringify({ code: 1, msg: 'billing error' }), false, 400),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(new WorkBuddyUpstreamClient().fetchCredits(CREDENTIAL)).rejects.toThrow(
+      /billing error/,
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
 
 /**
