@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   defaultDesktopAuthCandidates,
@@ -33,9 +33,9 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-function nestedDoc(expiresAt: number): string {
+function nestedDoc(expiresAt: number, accessToken = 'at'): string {
   return JSON.stringify({
-    auth: { accessToken: 'at', refreshToken: 'rt', expiresAt, domain: 'www.codebuddy.cn' },
+    auth: { accessToken, refreshToken: 'rt', expiresAt, domain: 'www.codebuddy.cn' },
     account: { uid: 'uid-1', enterpriseId: 'ent-1', nickname: '昵称' },
   })
 }
@@ -187,6 +187,57 @@ describe('WorkBuddyCredentialStore', () => {
     await expect(store.resolve()).rejects.toThrow(/no signed-in WorkBuddy account/)
   })
 
+  it('prefers the newer desktop auth file when both legacy and home locations exist', async () => {
+    // WorkBuddy 5.13+ refreshes its sign-in under `<home>/.workbuddy/auth/`
+    // while leaving the older CodeBuddyExtension file behind. Both tokens are
+    // still unexpired, so expiry — not first-readable — must decide which one
+    // is sent upstream; the stale token gets a 401 from the billing gateway.
+    const dir = await mkdtemp(join(tmpdir(), 'wb-desktop-refresh-'))
+    CLEANUP.push(() => rm(dir, { recursive: true, force: true }))
+    const local = join(dir, 'Local')
+    const home = join(dir, 'home')
+    const legacy = join(
+      local,
+      'CodeBuddyExtension',
+      'Data',
+      'Public',
+      'auth',
+      'workbuddy-desktop.info',
+    )
+    const fresh = join(home, '.workbuddy', 'auth', 'workbuddy-desktop.info')
+    await mkdir(dirname(legacy), { recursive: true })
+    await mkdir(dirname(fresh), { recursive: true })
+    await writeFile(legacy, nestedDoc(Date.now() + 20 * 86400_000, 'stale-token'))
+    await writeFile(fresh, nestedDoc(Date.now() + 30 * 86400_000, 'fresh-token'))
+
+    const savedPlatform = process.platform
+    const savedEnv = {
+      LOCALAPPDATA: process.env.LOCALAPPDATA,
+      APPDATA: process.env.APPDATA,
+      USERPROFILE: process.env.USERPROFILE,
+    }
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    fakeOs.home = home
+    process.env.LOCALAPPDATA = local
+    process.env.APPDATA = join(dir, 'Roaming')
+    process.env.USERPROFILE = home
+    try {
+      const store = new WorkBuddyCredentialStore({
+        variant: CN_VARIANT,
+        ownPath: join(dir, 'own.json'),
+        refresh: async (credential) => ({ accessToken: credential.accessToken }),
+      })
+      await expect(store.current()).resolves.toMatchObject({ accessToken: 'fresh-token' })
+    } finally {
+      Object.defineProperty(process, 'platform', { value: savedPlatform, configurable: true })
+      fakeOs.home = undefined
+      for (const [name, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+    }
+  })
+
   it('applies a desktop-path repoint on the next read', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wb-store-'))
     CLEANUP.push(() => rm(dir, { recursive: true, force: true }))
@@ -218,12 +269,12 @@ describe('WorkBuddyCredentialStore', () => {
 })
 
 describe('Windows default desktop path probing', () => {
-  function windowsDoc(token: string): string {
+  function windowsDoc(token: string, expiresAt = Date.now() + 3600_000): string {
     return JSON.stringify({
       auth: {
         accessToken: token,
         refreshToken: 'rt',
-        expiresAt: Date.now() + 3600_000,
+        expiresAt,
         domain: 'www.codebuddy.cn',
       },
       account: { uid: 'uid-w', nickname: 'Win 用户' },
@@ -320,8 +371,8 @@ describe('Windows default desktop path probing', () => {
     const { home, local, roaming } = await fakeWindowsHome()
     await mkdir(join(local, '..'), { recursive: true })
     await mkdir(join(roaming, '..'), { recursive: true })
-    await writeFile(local, windowsDoc('at-local'))
-    await writeFile(roaming, windowsDoc('at-roaming'))
+    await writeFile(local, windowsDoc('at-local', Date.now() + 3600_000))
+    await writeFile(roaming, windowsDoc('at-roaming', Date.now() + 1800_000))
     await asWindows(home, async () => {
       const store = new WorkBuddyCredentialStore({
         ownPath: join(home, 'own.json'),
@@ -503,6 +554,7 @@ describe('WSL default desktop path probing', () => {
       expect(desktopAuthCandidatesFor(AI_VARIANT)).toEqual([
         join('/home/alice/.config', aiTail),
         join('/home/alice/.local/share', aiTail),
+        join('/home/alice/.workbuddy', 'auth', 'workbuddy-desktop-ai.info'),
       ])
       // The explicit env override outranks every default candidate.
       vi.stubEnv(AI_VARIANT.env, '/explicit/ai-credential.info')

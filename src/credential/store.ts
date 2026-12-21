@@ -245,9 +245,16 @@ function dedupeCandidates(candidates: readonly string[]): string[] {
  * is reused verbatim and just the filename is swapped.
  */
 export function desktopAuthCandidatesFor(variant: WorkBuddyVariant): string[] {
-  return dedupeCandidates(
-    defaultDesktopAuthCandidates().map((path) => join(dirname(path), variant.desktopFilename)),
+  const legacy = defaultDesktopAuthCandidates().map((path) =>
+    join(dirname(path), variant.desktopFilename),
   )
+  // WorkBuddy 5.13+ writes the refreshed sign-in under `<home>/.workbuddy/auth/`
+  // while the older `CodeBuddyExtension` copy can linger with a still-valid
+  // (but stale) token. Both variants share this layout (basename differs), so
+  // the symmetry with `defaultDesktopAuthCandidates()` is preserved. `current()`
+  // reads all candidates and picks by expiry, so the newer session wins.
+  const homeAuth = [join(homedir(), '.workbuddy', 'auth', variant.desktopFilename)]
+  return dedupeCandidates([...legacy, ...homeAuth])
 }
 
 /** First platform-default candidate; see {@link defaultDesktopAuthCandidates}. */
@@ -645,21 +652,26 @@ export class WorkBuddyCredentialStore {
   }
 
   /**
-   * Read the first desktop candidate that exists. Only an absent file
-   * (ENOENT) falls through to the next candidate; a file that is present
-   * but unparsable is authoritative for its slot, so a stale older-version
-   * file never silently wins over a broken newer one.
+   * Read all existing desktop candidates and return the freshest credential.
+   * Only an absent file (ENOENT) falls through to the next candidate; a file
+   * that is present but unparsable is authoritative for its slot, so a stale
+   * older-version file never silently wins over a broken newer one.
+   *
+   * WorkBuddy 5.13+ can leave two valid files behind: the legacy
+   * `CodeBuddyExtension` copy and a refreshed sign-in under
+   * `<home>/.workbuddy/auth/`. The desktop App uses the refreshed token, so
+   * picking the first readable file would send a stale token upstream and get
+   * 401. Every existing candidate is decoded; the one with the later expiry
+   * wins (identity is already uniform across a product's own files).
    *
    * Since WorkBuddy 5.6 the token fields may arrive in at-rest envelopes, so
    * the text is classified before the regular parser sees it. An encrypted
    * document must be *opened*, never skipped; an unrecognized one must fail
-   * loudly. The desktop file, as long as it exists, is the identity
-   * authority — a document this plugin cannot read must surface as a
-   * diagnosis rather than be papered over by the plugin-owned copy, which
-   * belongs to whatever account was signed in when it was last refreshed.
-   * Only an absent (or empty) file lets the probe continue.
+   * loudly. A document this plugin cannot read must surface as a diagnosis
+   * rather than be papered over by the plugin-owned copy.
    */
   private async readDesktop(): Promise<WorkBuddyCredential | undefined> {
+    let freshest: WorkBuddyCredential | undefined
     for (const desktopPath of this.resolveDesktopCandidates()) {
       let text: string
       try {
@@ -669,18 +681,24 @@ export class WorkBuddyCredentialStore {
         continue
       }
       const classification = classifyDesktopAuthDocument(text)
-      if (classification.format === 'plaintext') return parseWorkBuddyAuth(text)
-      if (classification.format === 'absent') continue
-      if (classification.format === 'unrecognized') {
+      let parsed: WorkBuddyCredential | undefined
+      if (classification.format === 'plaintext') parsed = parseWorkBuddyAuth(text)
+      else if (classification.format === 'absent') continue
+      else if (classification.format === 'unrecognized') {
         throw new Error(
           `the desktop auth file at ${desktopPath} exists but is unreadable` +
             ' (neither a plaintext credential nor a decodable WorkBuddy 5.6 envelope);' +
             ' fix or remove the file — it outranks the plugin-owned credential copy',
         )
+      } else parsed = await this.openEncryptedDesktop(classification)
+      if (
+        parsed !== undefined &&
+        (freshest === undefined || parsed.expiresAtMs > freshest.expiresAtMs)
+      ) {
+        freshest = parsed
       }
-      return await this.openEncryptedDesktop(classification)
     }
-    return undefined
+    return freshest
   }
 
   /** Open a 5.6 encrypted desktop document into the regular credential shape. */
