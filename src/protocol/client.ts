@@ -163,7 +163,14 @@ const GATE_RETRY_DELAYS_MS = [400, 1200] as const
  * 2026-12-21 on `/v2/billing/meter/get-user-resource`). The same request with
  * the same credential answers 200 a moment later, so the credit read must not
  * turn that transient edge hiccup into a card error. Two short steps cover the
- * window; a genuine 401 (expired refresh) still fails after the budget.
+ * window.
+ *
+ * A 401 that carries a `WWW-Authenticate` challenge is different: the gateway
+ * is reporting an auth verdict, not a bare edge hiccup. An observed answer was
+ * `Bearer realm="copilot", error="invalid_token", error_description="Session
+ * has been revoked, please login again"`. Retrying or refreshing on that
+ * verdict cannot help and only adds traffic with a dead session, so it is
+ * surfaced immediately as `session_dead` instead.
  */
 const CREDIT_RETRY_DELAYS_MS = [400, 1200] as const
 
@@ -941,6 +948,33 @@ async function replayPost(response: Response, init: RequestInit): Promise<Respon
 }
 
 /**
+ * Whether a 401 response carries an upstream authentication challenge.
+ *
+ * Bare openresty hiccups have no `WWW-Authenticate` header; a revocation
+ * verdict does. Treat an auth challenge as final and never retry it.
+ */
+function hasAuthChallenge(response: Response): boolean {
+  if (response.status !== 401) return false
+  return (response.headers?.get('www-authenticate') ?? '').trim() !== ''
+}
+
+/** User-facing, non-secret reason for a final 401 auth challenge. */
+function authChallengeReason(response: Response): string {
+  const challenge = response.headers?.get('www-authenticate') ?? ''
+  const revoked = /revoked|login again/i.test(challenge)
+  return revoked
+    ? 'the WorkBuddy login session was revoked; sign in again in the WorkBuddy desktop app'
+    : 'the WorkBuddy login session was rejected; sign in again in the WorkBuddy desktop app'
+}
+
+/** Error thrown by billing reads for a final 401 auth challenge. */
+function authChallengeError(response: Response): Error {
+  return new Error(
+    `workbuddy upstream session_dead (http ${response.status}): ${authChallengeReason(response)}`,
+  )
+}
+
+/**
  * Read a billing envelope, retrying the transport-shaped failures that the
  * international gateway's openresty edge occasionally produces.
  *
@@ -949,7 +983,8 @@ async function replayPost(response: Response, init: RequestInit): Promise<Respon
  * later. Surfacing that page verbatim into the card as "积分查询失败" is both
  * noisy and misleading. Only a non-ok status with a non-JSON body is retried —
  * a parseable JSON envelope (even with an error code) is returned as-is so the
- * precise business diagnostics stay intact.
+ * precise business diagnostics stay intact. A 401 auth challenge is final (see
+ * above) and throws a concise `session_dead` error without echoing the HTML.
  */
 async function readBillingEnvelope(
   first: Response,
@@ -958,12 +993,14 @@ async function readBillingEnvelope(
   let response = first
   let text = await response.text()
   for (let attempt = 1; attempt <= CREDIT_RETRY_DELAYS_MS.length; attempt++) {
+    if (hasAuthChallenge(response)) throw authChallengeError(response)
     const transient = !response.ok && !/^\s*[{[]/.test(text)
     if (!transient) break
     await sleep(CREDIT_RETRY_DELAYS_MS[attempt - 1]!, undefined)
     response = await replayPost(response, replayInit())
     text = await response.text()
   }
+  if (hasAuthChallenge(response)) throw authChallengeError(response)
   return {
     envelope: parseEnvelopeText(text, response.status),
     status: response.status,
@@ -1157,6 +1194,14 @@ export class WorkBuddyUpstreamClient {
     }
     const last = refusal ?? { status: response.status, text: '' }
     this.reportOutcome({ status: last.status, message: last.text })
+    if (hasAuthChallenge(response)) {
+      return {
+        ok: false,
+        status: last.status,
+        kind: 'session_dead',
+        message: authChallengeReason(response),
+      }
+    }
     return {
       ok: false,
       status: last.status,

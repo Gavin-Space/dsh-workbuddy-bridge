@@ -27,8 +27,18 @@ const GATE_BODY = JSON.stringify({
   displayMsg: { en: 'Request blocked. Please send it again', zh: '请求被拦截，请重新发送' },
 })
 
-function fakeResponse(body: string, ok: boolean, status: number): Response {
-  return { ok, status, text: () => Promise.resolve(body) } as unknown as Response
+function fakeResponse(
+  body: string,
+  ok: boolean,
+  status: number,
+  headers: Record<string, string> = {},
+): Response {
+  return {
+    ok,
+    status,
+    headers: new Headers(headers),
+    text: () => Promise.resolve(body),
+  } as unknown as Response
 }
 
 afterEach(() => {
@@ -89,6 +99,26 @@ describe('channel-gate retry', () => {
       expect(result.ok).toBe(false)
       expect(calls()).toBe(1)
     }
+  })
+
+  it('reports a revoked-session 401 auth challenge as session_dead without retrying', async () => {
+    const calls = stubSequence([
+      () =>
+        fakeResponse('<html>401 Authorization Required</html>', false, 401, {
+          'www-authenticate':
+            'Bearer realm="copilot", error="invalid_token", error_description="Session has been revoked, please login again"',
+        }),
+    ])
+
+    const result = await new WorkBuddyUpstreamClient().chatStream(CREDENTIAL, '{"messages":[]}')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.status).toBe(401)
+    expect(result.kind).toBe('session_dead')
+    expect(result.message).toMatch(/revoked/)
+    expect(result.message).toMatch(/sign in again/)
+    expect(calls()).toBe(1)
   })
 
   it('stops retrying when the turn is cancelled', async () => {

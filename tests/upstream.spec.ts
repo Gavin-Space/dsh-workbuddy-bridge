@@ -39,10 +39,16 @@ function billingEnvelope(accounts: unknown[]): string {
 }
 
 /** Minimal Response-like object satisfying `readEnvelope` (which calls `.text()`). */
-function fakeResponse(body: string, ok = true, status = 200): Response {
+function fakeResponse(
+  body: string,
+  ok = true,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response {
   return {
     ok,
     status,
+    headers: new Headers(headers),
     text: () => Promise.resolve(body),
   } as unknown as Response
 }
@@ -468,6 +474,29 @@ describe('WorkBuddyUpstreamClient.fetchCredits', () => {
     await expect(new WorkBuddyUpstreamClient().fetchCredits(CREDENTIAL)).rejects.toThrow(/non-JSON/)
     // Initial request + two retries (CREDIT_RETRY_DELAYS_MS has two entries).
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not retry a 401 that carries a revoked-session auth challenge', async () => {
+    const fetchMock = vi.fn(async () =>
+      fakeResponse('<html>401 Authorization Required</html>', false, 401, {
+        'www-authenticate':
+          'Bearer realm="copilot", error="invalid_token", error_description="Session has been revoked, please login again"',
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const error = await new WorkBuddyUpstreamClient()
+      .fetchCredits(CREDENTIAL)
+      .catch((reason: unknown) => reason)
+
+    expect(error).toBeInstanceOf(Error)
+    const message = (error as Error).message
+    expect(message).toMatch(/session_dead/)
+    expect(message).toMatch(/revoked/)
+    expect(message).toMatch(/sign in again/)
+    expect(message).not.toMatch(/<html>/)
+    // One attempt only: a revoked session must not be retried.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not retry a non-ok JSON envelope (business error diagnostics stay intact)', async () => {
